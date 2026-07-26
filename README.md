@@ -68,6 +68,40 @@ No network needed: the synthetic source generates physically plausible data
 advection–diffusion PDE). The Open-Meteo connector fetches real observations
 when you do have network access.
 
+## Real locations: zip/postal code lookup
+
+```bash
+weather-forecast geocode 90210 US        # -> Beverly Hills (34.1030, -118.4065)
+weather-forecast lookup --zip 10115 --country DE --days 5   # live forecast, needs network
+weather-forecast lookup --latitude 52.52 --longitude 13.41 --endpoint archive --days 30
+```
+
+`geocode` resolves a zip/postal code + 2-letter country code to coordinates
+via the free, keyless [Zippopotam.us](https://zippopotam.us) API — the same
+no-API-key convention as the Open-Meteo connector itself. `lookup` chains
+that into a direct Open-Meteo fetch and prints the raw data — a quick,
+model-free "what's the weather at my zip code" check, separate from the
+framework's model-comparison machinery.
+
+`OpenMeteoSource` (the registered `open_meteo` data source) accepts either
+`(latitude, longitude)` or `(zip_code, country)`, so any config file, the
+library API, or the web dashboard can use a zip code directly:
+
+```python
+from weather_forecast.data.open_meteo import OpenMeteoSource
+source = OpenMeteoSource(zip_code="90210", country="US", endpoint="archive")
+```
+
+or as a config file — see [examples/experiment_zip_code.toml](examples/experiment_zip_code.toml).
+
+**Coverage, honestly:** Open-Meteo itself serves the whole globe, and this
+geocoding step is the missing piece that makes a zip code usable — but there
+is still no region/country-wide search (one point at a time), and neither
+the geocoder nor the weather API has been exercised against the live network
+from this development sandbox (its proxy blocks both hosts). Both are
+fixture-tested the same way the rest of the offline-first suite is; they
+should work as soon as you run them somewhere with real network access.
+
 ## Daily usage: the web dashboard
 
 ```bash
@@ -81,6 +115,9 @@ compare models, look at a forecast" without writing a config file each time:
 - **Model and metric checklists** are populated live from the plugin
   registries — whatever `weather-forecast list-plugins` shows is what you can
   select (deep/boosting models only appear when those extras are installed).
+- **A zip code + country** works as a data source too — select `open_meteo`
+  and the form switches to zip/country/endpoint fields (needs network access
+  to open-meteo.com).
 - **Metric tables and skill scores** render the same `EvaluationReport` the
   CLI prints, as HTML tables.
 - **An inline SVG chart** shows recent history plus each model's forecast
@@ -119,7 +156,8 @@ live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | | name | notes |
 |---|---|---|
 | source | `synthetic` | station mode (cycles + correlated AR(1) noise) and grid mode (integrates 2D advection–diffusion with stochastic forcing) |
-| source | `open_meteo` | free/keyless API; ERA5-backed archive; fixture-tested offline |
+| source | `open_meteo` | free/keyless API; ERA5-backed archive; accepts `(lat, lon)` or `(zip_code, country)`; fixture-tested offline |
+| utility | `geocoding.py` (`weather-forecast geocode`/`lookup`) | zip/postal code + country → coordinates via Zippopotam.us, keyless; `lookup` is a model-free raw-data check |
 | source | `file` | replay saved observations (.csv from `generate`, or .nc) for reproducible experiments |
 | model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
 | model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |
@@ -171,6 +209,19 @@ my_plugin = "my_package.models"
 | [docs/RESEARCH.md](docs/RESEARCH.md) | the 2023–2026 literature review grounding the design |
 | [docs/plans/](docs/plans/README.md) | archived, approved planning documents — one per milestone/cycle |
 | [MEMORY.md](MEMORY.md) | append-only decision & lesson log, one entry per milestone |
+| [deploy/huggingface/DEPLOYING.md](deploy/huggingface/DEPLOYING.md) | hosting the dashboard for free on Hugging Face Spaces |
+
+## Hosting the dashboard publicly
+
+`weather-forecast serve` is a persistent process doing real per-request CPU
+work (torch/LightGBM models can take tens of seconds), so it needs a real
+host, not static hosting or a serverless function. **GitHub Pages** and
+**Supabase** can't run it at all (static-only, and Deno-only compute,
+respectively); **Vercel**'s free tier is serverless-only with a 10-second
+cap that the heavier models would exceed. **Hugging Face Spaces**' free
+"CPU Basic" tier is a real always-on Docker container with no such limit —
+see [deploy/huggingface/DEPLOYING.md](deploy/huggingface/DEPLOYING.md) for
+a ready-to-use `Dockerfile` and step-by-step setup.
 
 ## Development
 

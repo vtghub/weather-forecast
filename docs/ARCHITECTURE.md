@@ -41,9 +41,11 @@ graph TB
 
     subgraph sources["Data sources"]
         SYN["synthetic<br/>station + grid modes"]
-        OM["open_meteo<br/>(fixture-tested connector)"]
+        OM["open_meteo<br/>(lat/lon or zip+country;<br/>fixture-tested connector)"]
         FILE["file<br/>(.csv / .nc replay)"]
     end
+
+    GEO["geocoding.py<br/>zip/postal + country -&gt; lat/lon<br/>(Zippopotam.us, keyless)"] -- resolves location for --> OM
 
     subgraph models["Models"]
         BASE["persistence · climatology<br/>(WeatherBench baselines)"]
@@ -105,6 +107,11 @@ Key structural facts the diagram encodes:
   calls the same `Experiment.build()` the CLI's `run`/`demo` commands call;
   the only UI-specific code is picking one plottable series (a station, or
   the domain mean for grid data) and JSON-safety (NaN → `null`).
+- **Geocoding is a location resolver, not a data source**: it plugs into
+  `OpenMeteoSource.__init__` only, so every caller — a config file, the CLI's
+  `run`/`lookup`, the dashboard — gets zip-code support for free without any
+  special-casing elsewhere; the registry never needs to know coordinates were
+  resolved from a zip code rather than typed in directly.
 
 ---
 
@@ -119,6 +126,7 @@ mindmap
       Synthetic station<br/>cycles + AR1 + spatial corr
       Synthetic grid<br/>true advection–diffusion PDE
       Open-Meteo connector<br/>keyless, ERA5 archive
+      Zip/postal code geocoding<br/>Zippopotam.us, keyless
       File replay .csv/.nc
     Models
       Baselines
@@ -148,7 +156,7 @@ mindmap
       Skill scores vs reference
     Workflow
       TOML JSON experiment configs
-      CLI generate run demo evaluate serve
+      CLI generate run demo evaluate serve geocode lookup
       Forecast files .nc .pkl
       Plugin authoring via entry points
     Daily-usage UI
@@ -163,7 +171,7 @@ mindmap
       Offline-first no network in tests
       Leakage-safe features
       Core install numpy pandas xarray only
-      122 tests CI core+deep
+      145 tests CI core+deep
 ```
 
 ---
@@ -189,7 +197,9 @@ sequenceDiagram
     U->>CLI: weather-forecast run exp.toml --output runs/
     CLI->>CFG: from_file(exp.toml)
     CLI->>EXP: Experiment(config).run()
-    EXP->>DS: create(name, **params).load(start, end, vars, freq)
+    EXP->>DS: create(name, **params)
+    Note over DS: open_meteo only: if zip_code/country were given<br/>instead of lat/lon, Geocoder.lookup() resolves them here
+    EXP->>DS: .load(start, end, vars, freq)
     DS-->>EXP: xr.Dataset (time, station) | (time, y, x)
     EXP->>SPL: split(ds) → train / val / test
     EXP->>SPL: init_times(test, max_lead, every)
@@ -255,4 +265,29 @@ sequenceDiagram
     Note over U: vanilla-JS renders metric tables +<br/>an inline SVG line chart client-side
     U->>SRV: (station/init-time dropdown change) → POST /api/run again
 ```
+
+Zip-code lookup path (`geocode` and `lookup`, model-free — no `Experiment` involved):
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant CLI as cli.py
+    participant GEO as Geocoder (geocoding.py)
+    participant OM as OpenMeteoSource
+
+    U->>CLI: weather-forecast geocode 90210 US
+    CLI->>GEO: lookup("90210", "US")
+    GEO->>GEO: build_url + Zippopotam.us request
+    GEO-->>CLI: GeocodeResult(place_name, lat, lon, ...)
+    CLI-->>U: "90210, US: Beverly Hills (34.1030, -118.4065)"
+
+    U->>CLI: weather-forecast lookup --zip 10115 --country DE --days 5
+    CLI->>OM: DATA_SOURCES.create("open_meteo", zip_code, country, endpoint)
+    OM->>GEO: lookup(zip_code, country)   %% same resolver as above
+    GEO-->>OM: GeocodeResult
+    CLI->>OM: load(start, end, variables)
+    OM-->>CLI: xr.Dataset (single station)
+    CLI-->>U: printed table (+ optional --out CSV)
+```
+
 

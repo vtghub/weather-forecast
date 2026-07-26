@@ -2,7 +2,8 @@
 
 Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``,
 ``evaluate`` (saved forecast files vs. an observations file), ``serve``
-(local web dashboard for day-to-day use).
+(local web dashboard for day-to-day use), ``geocode`` and ``lookup``
+(zip/postal-code-based location and weather lookup via Open-Meteo).
 """
 
 from __future__ import annotations
@@ -132,6 +133,58 @@ def _demo_config(kind: str, seed: int, output_dir: str | None) -> ExperimentConf
     return config
 
 
+def _cmd_geocode(args) -> int:
+    from weather_forecast.geocoding import Geocoder
+
+    result = Geocoder().lookup(args.zip, args.country)
+    state = f", {result.state}" if result.state else ""
+    print(
+        f"{result.zip_code}, {result.country_code}: {result.place_name}{state} "
+        f"({result.latitude:.4f}, {result.longitude:.4f})"
+    )
+    return 0
+
+
+def _cmd_lookup(args) -> int:
+    import pandas as pd
+
+    if (args.zip is None) == (args.latitude is None):
+        raise SystemExit("lookup needs either --zip and --country, or --latitude and --longitude")
+    if args.zip is not None and args.country is None:
+        raise SystemExit("--zip requires --country")
+    if args.latitude is not None and args.longitude is None:
+        raise SystemExit("--latitude requires --longitude")
+
+    params = (
+        {"zip_code": args.zip, "country": args.country}
+        if args.zip is not None
+        else {"latitude": args.latitude, "longitude": args.longitude}
+    )
+    source = DATA_SOURCES.create("open_meteo", endpoint=args.endpoint, **params)
+
+    today = pd.Timestamp.now().normalize()
+    if args.endpoint == "forecast":
+        default_start = today - pd.Timedelta(days=1)
+        default_end = today + pd.Timedelta(days=args.days)
+    else:  # the archive lags real time by several days
+        default_end = today - pd.Timedelta(days=6)
+        default_start = default_end - pd.Timedelta(days=args.days)
+    start = args.start or default_start.strftime("%Y-%m-%d")
+    end = args.end or default_end.strftime("%Y-%m-%d")
+
+    ds = source.load(start, end, variables=args.variables.split(","))
+    where = f"{source.place_name} " if source.place_name else ""
+    print(f"{args.endpoint} for {where}({source.latitude:.4f}, {source.longitude:.4f}), "
+         f"{start}..{end}:\n")
+    frame = ds.to_dataframe().reset_index().drop(columns=["station", "lat", "lon"], errors="ignore")
+    print(frame.to_string(index=False))
+
+    if args.out:
+        frame.to_csv(args.out, index=False, date_format="%Y-%m-%d %H:%M:%S")
+        print(f"\nwrote {len(frame)} rows to {args.out}")
+    return 0
+
+
 def _cmd_serve(args) -> int:
     from weather_forecast.ui import run_server
 
@@ -192,6 +245,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.add_argument("--no-browser", action="store_true", help="don't auto-open a browser tab")
 
+    p_geo = sub.add_parser("geocode", help="resolve a zip/postal code to coordinates")
+    p_geo.add_argument("zip", help="zip/postal code, e.g. 90210")
+    p_geo.add_argument("country", help="2-letter ISO country code, e.g. US")
+
+    p_lookup = sub.add_parser(
+        "lookup", help="fetch real Open-Meteo data for a zip code or lat/lon (needs network)"
+    )
+    p_lookup.add_argument("--zip", help="zip/postal code, e.g. 90210")
+    p_lookup.add_argument("--country", help="2-letter ISO country code, required with --zip")
+    p_lookup.add_argument("--latitude", type=float)
+    p_lookup.add_argument("--longitude", type=float)
+    p_lookup.add_argument("--endpoint", choices=["forecast", "archive"], default="forecast")
+    p_lookup.add_argument("--days", type=int, default=7,
+                          help="how many days ahead (forecast) or back (archive)")
+    p_lookup.add_argument("--start", help="override the computed start date (YYYY-MM-DD)")
+    p_lookup.add_argument("--end", help="override the computed end date (YYYY-MM-DD)")
+    p_lookup.add_argument("--variables", default="t2m",
+                          help="comma-separated: t2m,rh2m,wind_speed,precip,pressure")
+    p_lookup.add_argument("--out", help="also write the result to this CSV path")
+
     return parser
 
 
@@ -208,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         "demo": _cmd_demo,
         "evaluate": _cmd_evaluate,
         "serve": _cmd_serve,
+        "geocode": _cmd_geocode,
+        "lookup": _cmd_lookup,
     }
     return handlers[args.command](args)
 

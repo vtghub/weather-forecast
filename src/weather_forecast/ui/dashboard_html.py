@@ -86,8 +86,24 @@ DASHBOARD_HTML = r"""<!doctype html>
           <input id="seed" type="number" value="42">
         </div>
       </div>
-      <label id="stations-label">Stations</label>
-      <input id="n-stations" type="number" value="5">
+      <div id="stations-block">
+        <label id="stations-label">Stations</label>
+        <input id="n-stations" type="number" value="5">
+      </div>
+      <div id="om-fields" style="display:none;">
+        <div class="row">
+          <div><label>Zip / postal code</label><input id="om-zip" placeholder="90210"></div>
+          <div><label>Country (2-letter)</label><input id="om-country" placeholder="US" maxlength="2"></div>
+        </div>
+        <label>Endpoint</label>
+        <select id="om-endpoint">
+          <option value="archive">archive (historical, for backtesting)</option>
+          <option value="forecast">forecast (recent + upcoming)</option>
+        </select>
+        <div class="hint">Needs network access to open-meteo.com (this run's sandbox may block it).
+          For a quick live forecast without training any models, use
+          <code>weather-forecast lookup --zip &lt;zip&gt; --country &lt;cc&gt;</code> on the CLI instead.</div>
+      </div>
       <div class="row">
         <div><label>Start</label><input id="start" type="date" value="2023-01-01"></div>
         <div><label>End</label><input id="end" type="date" value="2023-06-30"></div>
@@ -170,16 +186,21 @@ function updateSourceFields() {
   const source = document.getElementById("source-name").value;
   const label = document.getElementById("stations-label");
   const modeRow = document.getElementById("mode").parentElement.parentElement;
+  const stationsBlock = document.getElementById("stations-block");
+  const omFields = document.getElementById("om-fields");
+
+  modeRow.style.display = source === "synthetic" ? "" : "none";
+  stationsBlock.style.display = source === "open_meteo" ? "none" : "";
+  omFields.style.display = source === "open_meteo" ? "" : "none";
+
   if (source === "file") {
     label.textContent = "Path to .csv/.nc";
     document.getElementById("n-stations").value = "";
     document.getElementById("n-stations").type = "text";
-    modeRow.style.display = "none";
-  } else {
+  } else if (source === "synthetic") {
     label.textContent = "Stations (synthetic station mode)";
     document.getElementById("n-stations").type = "number";
     if (!document.getElementById("n-stations").value) document.getElementById("n-stations").value = 5;
-    modeRow.style.display = "";
   }
 }
 
@@ -188,7 +209,6 @@ async function loadPlugins() {
   const sourceSel = document.getElementById("source-name");
   sourceSel.innerHTML = "";
   for (const name of plugins.data_sources) {
-    if (name === "open_meteo") continue; // needs live network; not useful in a local dashboard demo
     sourceSel.appendChild(el("option", {value: name, text: name}));
   }
   sourceSel.addEventListener("change", updateSourceFields);
@@ -212,15 +232,29 @@ function applyPreset(mode) {
   for (const cb of document.querySelectorAll("#model-list input")) {
     cb.checked = models.includes(cb.value);
   }
+  updateSourceFields();
 }
 
 function buildPayload() {
   const source = document.getElementById("source-name").value;
-  const params = source === "synthetic" ? {
-    mode: document.getElementById("mode").value,
-    n_stations: Number(document.getElementById("n-stations").value) || 5,
-    seed: Number(document.getElementById("seed").value) || 0,
-  } : (source === "file" ? {path: document.getElementById("n-stations").value} : {});
+  let params;
+  if (source === "synthetic") {
+    params = {
+      mode: document.getElementById("mode").value,
+      n_stations: Number(document.getElementById("n-stations").value) || 5,
+      seed: Number(document.getElementById("seed").value) || 0,
+    };
+  } else if (source === "file") {
+    params = {path: document.getElementById("n-stations").value};
+  } else if (source === "open_meteo") {
+    params = {
+      zip_code: document.getElementById("om-zip").value,
+      country: document.getElementById("om-country").value,
+      endpoint: document.getElementById("om-endpoint").value,
+    };
+  } else {
+    params = {};
+  }
   const leadHours = document.getElementById("lead-hours").value
     .split(",").map(s => Number(s.trim())).filter(n => !Number.isNaN(n));
   return {

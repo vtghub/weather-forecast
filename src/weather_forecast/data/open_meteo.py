@@ -18,6 +18,8 @@ import pandas as pd
 import xarray as xr
 
 from weather_forecast.data.base import DataSource
+from weather_forecast.geocoding import Geocoder
+from weather_forecast.geocoding import Transport as GeocodeTransport
 from weather_forecast.registry import DATA_SOURCES
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -97,24 +99,54 @@ def parse_response(payload: dict, station: str = "station0") -> xr.Dataset:
 
 @DATA_SOURCES.register("open_meteo")
 class OpenMeteoSource(DataSource):
-    """Single-location Open-Meteo source (archive = ERA5-backed history)."""
+    """Single-location Open-Meteo source (archive = ERA5-backed history).
+
+    Location is either an explicit ``(latitude, longitude)`` pair, or a
+    ``(zip_code, country)`` pair that gets resolved once, at construction
+    time, via the free Zippopotam.us geocoder (:mod:`weather_forecast.geocoding`)
+    — so a config can say ``{"zip_code": "10001", "country": "US"}`` and the
+    rest of the pipeline never has to know the difference.
+    """
 
     name = "open_meteo"
 
     def __init__(
         self,
-        latitude: float,
-        longitude: float,
+        latitude: float | None = None,
+        longitude: float | None = None,
+        *,
+        zip_code: str | None = None,
+        country: str | None = None,
         endpoint: str = "archive",
         station: str | None = None,
         transport: Transport | None = None,
+        geocode_transport: GeocodeTransport | None = None,
     ):
         if endpoint not in ("archive", "forecast"):
             raise ValueError("endpoint must be 'archive' or 'forecast'")
+        has_latlon = latitude is not None or longitude is not None
+        has_zip = zip_code is not None or country is not None
+        if has_latlon and has_zip:
+            raise ValueError("give either (latitude, longitude) or (zip_code, country), not both")
+        if not has_latlon and not has_zip:
+            raise ValueError("give either (latitude, longitude) or (zip_code, country)")
+
+        place_name = None
+        if has_zip:
+            if zip_code is None or country is None:
+                raise ValueError("zip_code and country must both be given")
+            result = Geocoder(geocode_transport).lookup(zip_code, country)
+            latitude, longitude, place_name = result.latitude, result.longitude, result.place_name
+        elif latitude is None or longitude is None:
+            raise ValueError("latitude and longitude must both be given")
+
         self.latitude = latitude
         self.longitude = longitude
+        self.zip_code = zip_code
+        self.country = country
+        self.place_name = place_name
         self.endpoint = endpoint
-        self.station = station or f"{latitude:.2f}N_{longitude:.2f}E"
+        self.station = station or place_name or f"{latitude:.2f}N_{longitude:.2f}E"
         self.transport = transport or _urllib_transport
 
     def load(self, start, end, variables: Sequence[str] = ("t2m",), freq: str = "1h") -> xr.Dataset:
@@ -122,4 +154,9 @@ class OpenMeteoSource(DataSource):
             raise ValueError("Open-Meteo hourly endpoints only support freq='1h'")
         url = build_url(self.latitude, self.longitude, start, end, variables, self.endpoint)
         ds = parse_response(self.transport(url), station=self.station)
-        return ds.sel(time=slice(pd.Timestamp(start), pd.Timestamp(end)))
+        ds = ds.sel(time=slice(pd.Timestamp(start), pd.Timestamp(end)))
+        if self.place_name is not None:
+            ds.attrs["place_name"] = self.place_name
+            ds.attrs["zip_code"] = self.zip_code
+            ds.attrs["country"] = self.country
+        return ds

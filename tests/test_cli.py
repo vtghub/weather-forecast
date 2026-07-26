@@ -98,3 +98,58 @@ def test_cli_serve_arg_parsing():
     assert (args.host, args.port, args.no_browser) == ("127.0.0.1", 8765, False)
     args = build_parser().parse_args(["serve", "--host", "0.0.0.0", "--port", "9000", "--no-browser"])
     assert (args.host, args.port, args.no_browser) == ("0.0.0.0", 9000, True)
+
+
+def _fixture_payload(name):
+    return json.loads((Path(__file__).parent / "fixtures" / name).read_text())
+
+
+def test_cli_geocode(monkeypatch, capsys):
+    import weather_forecast.geocoding as geocoding
+
+    monkeypatch.setattr(geocoding, "_urllib_transport",
+                        lambda url: _fixture_payload("zippopotam_us_90210.json"))
+    assert main(["geocode", "90210", "US"]) == 0
+    out = capsys.readouterr().out
+    assert "Beverly Hills" in out and "34.1030" in out
+
+
+def test_cli_lookup_by_zip(monkeypatch, capsys, tmp_path):
+    import weather_forecast.data.open_meteo as open_meteo
+    import weather_forecast.geocoding as geocoding
+
+    monkeypatch.setattr(geocoding, "_urllib_transport",
+                        lambda url: _fixture_payload("zippopotam_us_90210.json"))
+    monkeypatch.setattr(open_meteo, "_urllib_transport",
+                        lambda url: _fixture_payload("open_meteo_archive.json"))
+
+    out_csv = tmp_path / "lookup.csv"
+    assert main(["lookup", "--zip", "90210", "--country", "US", "--endpoint", "archive",
+                 "--start", "2024-01-01", "--end", "2024-01-01 05:00",
+                 "--out", str(out_csv)]) == 0
+    out = capsys.readouterr().out
+    assert "Beverly Hills" in out
+    assert out_csv.exists()
+    assert len(pd.read_csv(out_csv)) == 6
+
+
+def test_cli_lookup_by_latlon(monkeypatch, capsys):
+    import weather_forecast.data.open_meteo as open_meteo
+
+    monkeypatch.setattr(open_meteo, "_urllib_transport",
+                        lambda url: _fixture_payload("open_meteo_archive.json"))
+    assert main(["lookup", "--latitude", "52.52", "--longitude", "13.41",
+                 "--endpoint", "archive", "--start", "2024-01-01",
+                 "--end", "2024-01-01 05:00"]) == 0
+    assert "52.5200" in capsys.readouterr().out
+
+
+def test_cli_lookup_requires_zip_xor_latlon():
+    with pytest.raises(SystemExit):
+        main(["lookup"])
+    with pytest.raises(SystemExit):
+        main(["lookup", "--zip", "90210", "--latitude", "1", "--longitude", "2"])
+    with pytest.raises(SystemExit):
+        main(["lookup", "--zip", "90210"])
+    with pytest.raises(SystemExit):
+        main(["lookup", "--latitude", "1"])
