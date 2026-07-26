@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import weather_forecast
-from weather_forecast.compat import has_torch
+from weather_forecast.compat import has_lightgbm, has_torch
 from weather_forecast.config import ExperimentConfig, PluginSpec
 from weather_forecast.registry import DATA_SOURCES, METRICS, MODELS
 
@@ -71,8 +71,10 @@ def _demo_config(kind: str, seed: int, output_dir: str | None) -> ExperimentConf
         ]
         if has_torch():
             models.append(PluginSpec("mlp"))
+        if has_lightgbm():
+            models.append(PluginSpec("gbm"))
         source = PluginSpec("synthetic", {"mode": "station", "n_stations": 5, "seed": seed})
-        start, end = "2023-01-01", "2023-06-30"
+        start, end = "2022-07-01", "2023-06-30"  # full seasonal cycle in training
     else:
         models = [
             PluginSpec("persistence"),

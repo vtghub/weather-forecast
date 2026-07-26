@@ -35,19 +35,21 @@ python examples/quickstart.py    # the library API in 40 lines
 ```
 
 The demo trains persistence, climatology, ridge autoregression and a hybrid
-physics model (plus MLP/PINN when torch is present), evaluates them on
-held-out data, and prints model × lead-time tables:
+physics model (plus MLP/PINN when torch is present and GBM when lightgbm is),
+evaluates them on held-out data, and prints model × lead-time tables:
 
 ```
 == rmse ==
                  +1h      +3h      +6h     +12h     +24h
 model
-ridge_ar       0.482    0.789    0.966    1.207    1.348
-persistence    0.786    1.890    3.281    4.629    1.531
-climatology    5.345    5.385    5.374    5.428    5.499
+ridge_ar       0.579    0.933    1.262    1.495    1.581
+gbm            0.602    0.982    1.360    1.873    1.786
+mlp            0.747    1.052    1.336    1.638    1.664
+persistence    0.926    2.348    4.174    5.835    1.919
+climatology    6.461    6.626    7.321    7.308    7.284
 
 == skill (1 - rmse/rmse[climatology]; positive = better) ==
-ridge_ar       0.910    0.853    0.820    0.778    0.752
+ridge_ar       0.910    0.859    0.828    0.795    0.783
 ```
 
 No network needed: the synthetic source generates physically plausible data
@@ -86,6 +88,7 @@ the `weather_forecast.plugins` entry-point group with zero framework changes.
 | model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
 | model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |
 | model | `hybrid_physics` | NeuralGCM pattern at toy scale: fitted advection–diffusion core + learned per-cell wind correction; stochastic-physics ensembles |
+| model | `gbm` *(boosting)* | LightGBM quantile regressors per (lead, quantile), native API (no sklearn) |
 | model | `mlp`, `lstm` *(deep)* | quantile-head MLP (pinball loss), sequence LSTM |
 | model | `grid_pinn` *(deep)* | CNN rollout trained with MSE + λ·‖PDE residual‖² (differentiable torch physics ops) |
 | metric | `rmse mae bias acc` | deterministic, per lead time, ACC vs train-fitted climatology |

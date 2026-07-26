@@ -266,3 +266,31 @@ green with all extras; 88 pass + deep/boosting skip cleanly without them.
    `--extra-index-url .../whl/cpu` route for a lean install.
 
 ---
+
+## 2026-07-26 — M9: Wrap-up
+
+**Final state:** 100 tests green with all extras (88 + skips without),
+`ruff check` clean, README rewritten with real demo output, `gbm` added to
+the station demo roster (now 5 models), demo training window widened to 12
+months so tree/NN models see a full seasonal cycle.
+
+**Delivered:** registry-driven framework (3 registries + entry-point group);
+2 data sources; 8 models spanning baselines → statistics → boosting → deep →
+physics-informed; 7 metrics; evaluator with skill scores; TOML/JSON-config
+orchestrator; CLI; examples; CI for core-only and deep builds.
+
+**Where to take it next (in rough priority order):**
+1. Real-data end-to-end run with `open_meteo` from a networked machine
+   (connector is fixture-tested but has never touched the live API from
+   this sandbox — the proxy blocks it).
+2. Forecast serialization (NetCDF/zarr engine choice) to enable the deferred
+   `evaluate` CLI subcommand and forecast archiving.
+3. Hybrid/PINN ensemble calibration: both are underdispersive at long leads;
+   candidates are inflation tuning, CRPS-trained spread, or turning the PINN
+   into a proper probabilistic model (quantile or diffusion head).
+4. More plugins: an ERA5/WeatherBench-Zarr source, a graph model over
+   stations, hard-constraint (conservation-projection) layers.
+5. Multi-variable tasks (`covariates` is plumbed through configs but only
+   the synthetic wind covariate exercises it).
+
+---
