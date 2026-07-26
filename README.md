@@ -65,25 +65,22 @@ when you do have network access.
 
 ## Architecture
 
-```
- DataSource ──▶ xarray.Dataset ──▶ TimeSplit ──▶ Model.fit(train)
- (registry)     (time,station)      train/val/     │
-                (time,y,x)          test           ▼
-                                        Model.predict(history, init_times)
-                                                   │
-                                                   ▼  Forecast
-                                       kind ∈ {deterministic, gaussian,
-                                               quantile, ensemble}
-                                                   │
- Climatology (train-fitted) ──▶ Evaluator ◀────────┘
-                                    │  metrics registry: rmse mae bias acc
-                                    ▼                    crps spread_skill
-                            EvaluationReport (tables, skill scores, CSV)
+```mermaid
+graph LR
+    SRC["DataSource<br/>(registry)"] -->|xr.Dataset<br/>time,station / time,y,x| SPLIT["TimeSplit<br/>train / val / test"]
+    SPLIT -->|train| FIT["Model.fit(train)<br/>(registry)"]
+    FIT --> PRED["Model.predict(history, init_times)"]
+    PRED --> FC["Forecast<br/>kind ∈ deterministic · gaussian<br/>· quantile · ensemble"]
+    CLIM["Climatology<br/>(train-fitted)"] --> EV
+    FC --> EV["Evaluator<br/>rmse mae bias acc crps spread_skill<br/>(registry)"]
+    EV --> REP["EvaluationReport<br/>tables · skill scores · CSV"]
 ```
 
 Three registries — `DATA_SOURCES`, `MODELS`, `METRICS` — drive everything.
 Components self-register with a decorator; external packages plug in through
 the `weather_forecast.plugins` entry-point group with zero framework changes.
+Full diagrams (layered architecture, feature map, request-flow sequences)
+live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Built-in components
 
@@ -132,6 +129,15 @@ my_plugin = "my_package.models"
 
 `weather-forecast list-plugins` will pick it up automatically.
 
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [docs/BRIEF.md](docs/BRIEF.md) | one-page repo orientation |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture, feature, and request-flow diagrams (updated with the code) |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | the 2023–2026 literature review grounding the design |
+| [MEMORY.md](MEMORY.md) | append-only decision & lesson log, one entry per milestone |
+
 ## Development
 
 ```bash
@@ -140,6 +146,8 @@ pytest -q            # offline, no network needed; deep tests skip without torch
 ruff check src tests
 ```
 
-Repository conventions: `MEMORY.md` is the running decision log (append a
-section per milestone); `docs/RESEARCH.md` is the literature review the
-design is grounded in.
+Branching: feature branches merge into `develop` (integration), and `develop`
+is promoted to `main` (release) — merges use `--no-ff` so milestones stay
+visible in history. Conventions: append a `MEMORY.md` entry per milestone,
+and update `docs/ARCHITECTURE.md` in the same commit as any structural
+change.

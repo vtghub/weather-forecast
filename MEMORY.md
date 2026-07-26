@@ -322,3 +322,27 @@ deferred `weather-forecast evaluate` subcommand. New `[io]` extra
    the rest of the report is still useful.
 
 ---
+
+## 2026-07-26 — M11: Diagrams, repo brief, branch model
+
+**What exists now:** `docs/ARCHITECTURE.md` (three Mermaid diagrams:
+layered architecture, feature mindmap, request-flow sequences for `run` and
+`evaluate`), `docs/BRIEF.md` (one-page orientation with repo map and the
+living-documents table), README refreshed (Mermaid pipeline diagram, docs
+index, branching note). Branch structure: feature branch →
+`develop` (integration) → `main` (release), merged `--no-ff`.
+
+**Decisions:**
+
+1. **Diagrams are code (Mermaid), not images** — they render on GitHub,
+   diff in review, and can honor the same incremental-update convention as
+   this file. The rule is written into ARCHITECTURE.md itself: update the
+   diagrams *in the same commit* as the structural change they describe.
+2. **Four living documents with distinct jobs** (README = user-facing,
+   BRIEF = orientation, ARCHITECTURE = diagrams, MEMORY = decisions/lessons);
+   BRIEF.md carries the when-to-update table so the set stays coherent.
+3. **Branch model matches the mcp-native-core convention** the user already
+   uses: features land on `develop`, `develop` promotes to `main`; `--no-ff`
+   merges keep milestone boundaries visible in `git log --graph`.
+
+---
