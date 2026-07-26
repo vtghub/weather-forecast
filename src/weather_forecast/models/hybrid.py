@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from weather_forecast.models.base import Model, fill_target, forecast_shell
+from weather_forecast.models.base import Model, fill_target, forecast_shell, hourly_climatology
 from weather_forecast.physics.advection import laplacian, step_advection_diffusion
 from weather_forecast.registry import MODELS
 from weather_forecast.types import Forecast
@@ -73,7 +73,7 @@ class HybridPhysicsModel(Model):
         hours = pd.DatetimeIndex(ds["time"].values).hour.values
         return ds[self.task.target].values - self.hour_clim_[hours]
 
-    def fit(self, train: xr.Dataset) -> "HybridPhysicsModel":
+    def fit(self, train: xr.Dataset) -> HybridPhysicsModel:
         target = self.task.target
         if not {"y", "x"} <= set(train[target].dims):
             raise ValueError("hybrid_physics is a grid model; needs (time, y, x) data")
@@ -81,9 +81,7 @@ class HybridPhysicsModel(Model):
         self.dt_ = float(pd.Timedelta(self.task.freq) / pd.Timedelta("1h"))
 
         # per-(hour, cell) climatology separates the diurnal cycle from dynamics
-        hours = pd.DatetimeIndex(train["time"].values).hour.values
-        vals = train[target].values
-        self.hour_clim_ = np.stack([vals[hours == h].mean(axis=0) for h in range(24)])
+        self.hour_clim_ = hourly_climatology(train, target)
 
         anom = self._anomalies(train)
 

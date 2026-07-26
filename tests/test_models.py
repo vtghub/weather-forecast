@@ -2,10 +2,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from weather_forecast.climatology import Climatology
 from weather_forecast.data.synthetic import SyntheticSource
 from weather_forecast.evaluation import Evaluator
 from weather_forecast.features import TimeSplit
-from weather_forecast.climatology import Climatology
 from weather_forecast.registry import MODELS
 from weather_forecast.types import ForecastTask
 

@@ -55,7 +55,7 @@ class RidgeARModel(Model):
         mean, std = self.scaler_
         return (X.values - mean) / std
 
-    def fit(self, train: xr.Dataset) -> "RidgeARModel":
+    def fit(self, train: xr.Dataset) -> RidgeARModel:
         if "station" not in train[self.task.target].dims:
             raise ValueError("ridge_ar is a station model; use grid models for (y, x) data")
         first = True

@@ -29,7 +29,7 @@ class Climatology:
     std_: xr.DataArray
 
     @classmethod
-    def fit(cls, ds: xr.Dataset, target: str) -> "Climatology":
+    def fit(cls, ds: xr.Dataset, target: str) -> Climatology:
         da = ds[target]
         keys = _clim_key(pd.DatetimeIndex(ds["time"].values))
         by_key = da.assign_coords(clim_key=("time", keys)).groupby("clim_key")

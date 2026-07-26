@@ -25,7 +25,7 @@ class PluginSpec:
     params: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def parse(cls, raw: str | dict) -> "PluginSpec":
+    def parse(cls, raw: str | dict) -> PluginSpec:
         if isinstance(raw, str):
             return cls(name=raw)
         return cls(name=raw["name"], params=dict(raw.get("params", {})))
@@ -51,7 +51,7 @@ class ExperimentConfig:
     output_dir: Path | None = None
 
     @classmethod
-    def from_dict(cls, raw: dict) -> "ExperimentConfig":
+    def from_dict(cls, raw: dict) -> ExperimentConfig:
         task_raw = raw.get("task", {})
         lead_hours = task_raw.get("lead_hours", [1, 3, 6, 12, 24])
         task = ForecastTask(
@@ -85,7 +85,7 @@ class ExperimentConfig:
         )
 
     @classmethod
-    def from_file(cls, path: str | Path) -> "ExperimentConfig":
+    def from_file(cls, path: str | Path) -> ExperimentConfig:
         path = Path(path)
         if path.suffix == ".toml":
             raw = tomllib.loads(path.read_text())

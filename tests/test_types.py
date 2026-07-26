@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+from tests.conftest import make_deterministic_forecast
 from weather_forecast.types import (
     DataConventionError,
     Forecast,
@@ -10,7 +11,6 @@ from weather_forecast.types import (
     align_truth,
     validate_dataset,
 )
-from tests.conftest import make_deterministic_forecast
 
 
 def _forecast_shell(task, init_times, extra_dim=None, extra_coord=None):

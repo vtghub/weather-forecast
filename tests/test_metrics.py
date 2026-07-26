@@ -5,13 +5,13 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+from tests.conftest import make_deterministic_forecast
 from weather_forecast.climatology import Climatology
 from weather_forecast.evaluation import Evaluator
 from weather_forecast.metrics import _math
 from weather_forecast.metrics.probabilistic import crps_ensemble, crps_gaussian, crps_quantile
 from weather_forecast.registry import METRICS
 from weather_forecast.types import Forecast
-from tests.conftest import make_deterministic_forecast
 
 INIT = pd.DatetimeIndex(["2024-01-05 00:00", "2024-01-06 12:00"])
 

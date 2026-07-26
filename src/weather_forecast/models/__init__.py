@@ -12,3 +12,13 @@ __all__ = [
     "PersistenceModel",
     "RidgeARModel",
 ]
+
+try:  # deep models register only when the [deep] extra (torch) is installed
+    from weather_forecast.models import deep as _deep  # noqa: F401
+except ImportError:
+    pass
+
+try:  # gbm registers only when the [boosting] extra (lightgbm) is installed
+    from weather_forecast.models import boosting as _boosting  # noqa: F401
+except ImportError:
+    pass

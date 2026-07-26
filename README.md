@@ -1,1 +1,135 @@
 # weather-forecast
+
+A modular, plug-and-play weather forecasting framework in Python: pluggable
+data sources → leakage-safe features → interchangeable models (baselines,
+classical statistics, physics-informed, deep learning) → WeatherBench-2-style
+probabilistic evaluation.
+
+Built after a review of the 2023–2026 ML-weather literature (GraphCast,
+GenCast, Aurora, ECMWF AIFS/Anemoi, NeuralGCM, PINNs — see
+[docs/RESEARCH.md](docs/RESEARCH.md)), it adopts the field's three big
+lessons at library scale: **probabilistic forecasts are first-class**,
+**physics and ML compose**, and **everything is a swappable component**.
+The running design log lives in [MEMORY.md](MEMORY.md).
+
+## Install
+
+```bash
+pip install -e ".[dev]"          # core: numpy, pandas, xarray (nothing else)
+pip install -e ".[deep]"  --extra-index-url https://download.pytorch.org/whl/cpu
+                                 # optional: torch models (mlp, lstm, grid_pinn)
+pip install -e ".[boosting]"     # optional: lightgbm model
+```
+
+The core install has **no** scipy/sklearn/torch — deep-learning models appear
+in the registry only when torch is installed, and everything else works
+without it.
+
+## Quickstart
+
+```bash
+weather-forecast demo            # station + grid comparison on synthetic data
+weather-forecast list-plugins    # what's registered
+weather-forecast run examples/experiment.toml
+python examples/quickstart.py    # the library API in 40 lines
+```
+
+The demo trains persistence, climatology, ridge autoregression and a hybrid
+physics model (plus MLP/PINN when torch is present), evaluates them on
+held-out data, and prints model × lead-time tables:
+
+```
+== rmse ==
+                 +1h      +3h      +6h     +12h     +24h
+model
+ridge_ar       0.482    0.789    0.966    1.207    1.348
+persistence    0.786    1.890    3.281    4.629    1.531
+climatology    5.345    5.385    5.374    5.428    5.499
+
+== skill (1 - rmse/rmse[climatology]; positive = better) ==
+ridge_ar       0.910    0.853    0.820    0.778    0.752
+```
+
+No network needed: the synthetic source generates physically plausible data
+(seasonal/diurnal cycles, correlated noise; the grid mode *integrates* a real
+advection–diffusion PDE). The Open-Meteo connector fetches real observations
+when you do have network access.
+
+## Architecture
+
+```
+ DataSource ──▶ xarray.Dataset ──▶ TimeSplit ──▶ Model.fit(train)
+ (registry)     (time,station)      train/val/     │
+                (time,y,x)          test           ▼
+                                        Model.predict(history, init_times)
+                                                   │
+                                                   ▼  Forecast
+                                       kind ∈ {deterministic, gaussian,
+                                               quantile, ensemble}
+                                                   │
+ Climatology (train-fitted) ──▶ Evaluator ◀────────┘
+                                    │  metrics registry: rmse mae bias acc
+                                    ▼                    crps spread_skill
+                            EvaluationReport (tables, skill scores, CSV)
+```
+
+Three registries — `DATA_SOURCES`, `MODELS`, `METRICS` — drive everything.
+Components self-register with a decorator; external packages plug in through
+the `weather_forecast.plugins` entry-point group with zero framework changes.
+
+### Built-in components
+
+| | name | notes |
+|---|---|---|
+| source | `synthetic` | station mode (cycles + correlated AR(1) noise) and grid mode (integrates 2D advection–diffusion with stochastic forcing) |
+| source | `open_meteo` | free/keyless API; ERA5-backed archive; fixture-tested offline |
+| model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
+| model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |
+| model | `hybrid_physics` | NeuralGCM pattern at toy scale: fitted advection–diffusion core + learned per-cell wind correction; stochastic-physics ensembles |
+| model | `mlp`, `lstm` *(deep)* | quantile-head MLP (pinball loss), sequence LSTM |
+| model | `grid_pinn` *(deep)* | CNN rollout trained with MSE + λ·‖PDE residual‖² (differentiable torch physics ops) |
+| metric | `rmse mae bias acc` | deterministic, per lead time, ACC vs train-fitted climatology |
+| metric | `crps`, `spread_skill` | CRPS dispatches on forecast kind (ensemble/gaussian/quantile/deterministic) |
+
+### The physics thread
+
+One PDE — 2D advection–diffusion on a periodic grid — appears three times,
+discretized identically (`physics/advection.py` and its torch mirror):
+the synthetic grid generator **integrates** it, the hybrid model **steps** it
+and learns corrections to it, and the PINN is **penalized** for violating it.
+So the physics constraint is meaningful (the data really obeys the equation),
+while everything trains in seconds-to-minutes on a laptop CPU.
+
+## Writing a plugin
+
+```python
+from weather_forecast import MODELS
+from weather_forecast.models.base import Model
+
+@MODELS.register("my_model")
+class MyModel(Model):
+    output_kind = "gaussian"
+    def fit(self, train): ...
+    def predict(self, history, init_times): ...
+```
+
+Ship it in your own package by pointing an entry point at the module:
+
+```toml
+[project.entry-points."weather_forecast.plugins"]
+my_plugin = "my_package.models"
+```
+
+`weather-forecast list-plugins` will pick it up automatically.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest -q            # offline, no network needed; deep tests skip without torch
+ruff check src tests
+```
+
+Repository conventions: `MEMORY.md` is the running decision log (append a
+section per milestone); `docs/RESEARCH.md` is the literature review the
+design is grounded in.

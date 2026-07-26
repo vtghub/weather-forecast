@@ -57,6 +57,13 @@ def test_unknown_plugin_error_lists_available():
         reg.get("nope")
 
 
+def test_missing_dependency_error_points_at_extra():
+    from weather_forecast.compat import require
+
+    with pytest.raises(ImportError, match=r"weather-forecast\[someextra\]"):
+        require("module_that_does_not_exist_xyz", extra="someextra")
+
+
 def test_builtin_registries_importable():
     from weather_forecast import DATA_SOURCES, METRICS, MODELS
 

@@ -23,7 +23,7 @@ class PersistenceModel(Model):
     name = "persistence"
     output_kind = "deterministic"
 
-    def fit(self, train: xr.Dataset) -> "PersistenceModel":
+    def fit(self, train: xr.Dataset) -> PersistenceModel:
         return self  # nothing to learn
 
     def predict(self, history: xr.Dataset, init_times: pd.DatetimeIndex) -> Forecast:
@@ -63,7 +63,7 @@ class ClimatologyModel(Model):
     def output_kind(self):  # type: ignore[override]
         return self.output
 
-    def fit(self, train: xr.Dataset) -> "ClimatologyModel":
+    def fit(self, train: xr.Dataset) -> ClimatologyModel:
         self.climatology_ = Climatology.fit(train, self.task.target)
         return self
 

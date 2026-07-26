@@ -12,7 +12,7 @@ from pathlib import Path
 
 import weather_forecast
 from weather_forecast.compat import has_torch
-from weather_forecast.config import ExperimentConfig, PluginSpec, SplitConfig
+from weather_forecast.config import ExperimentConfig, PluginSpec
 from weather_forecast.registry import DATA_SOURCES, METRICS, MODELS
 
 

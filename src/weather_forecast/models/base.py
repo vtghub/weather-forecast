@@ -30,7 +30,7 @@ class Model(ABC):
         self.task = task or ForecastTask()
 
     @abstractmethod
-    def fit(self, train: xr.Dataset) -> "Model": ...
+    def fit(self, train: xr.Dataset) -> Model: ...
 
     @abstractmethod
     def predict(self, history: xr.Dataset, init_times: pd.DatetimeIndex) -> Forecast: ...
@@ -39,7 +39,7 @@ class Model(ABC):
         Path(path).write_bytes(pickle.dumps(self))
 
     @classmethod
-    def load(cls, path: str | Path) -> "Model":
+    def load(cls, path: str | Path) -> Model:
         model = pickle.loads(Path(path).read_bytes())
         if not isinstance(model, cls):
             raise TypeError(f"{path} holds a {type(model).__name__}, not a {cls.__name__}")
@@ -48,6 +48,14 @@ class Model(ABC):
 
 def space_dims(ds: xr.Dataset, target: str) -> tuple[str, ...]:
     return tuple(d for d in ds[target].dims if d != "time")
+
+
+def hourly_climatology(ds: xr.Dataset, target: str) -> np.ndarray:
+    """Per-(hour-of-day, cell) mean, shape (24, *space) — separates the diurnal
+    cycle from the dynamics for anomaly-space grid models."""
+    hours = pd.DatetimeIndex(ds["time"].values).hour.values
+    vals = ds[target].values
+    return np.stack([vals[hours == h].mean(axis=0) for h in range(24)])
 
 
 def forecast_shell(

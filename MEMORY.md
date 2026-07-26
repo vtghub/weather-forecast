@@ -231,3 +231,38 @@ green; `weather-forecast demo` runs both a station and a grid comparison.
    are identically zero).
 
 ---
+
+## 2026-07-26 — M8: Deep extra (MLP, LSTM, PINN) + boosting extra (GBM)
+
+**What exists now:** `models/deep/` (`mlp`, `lstm`, `grid_pinn` behind the
+`[deep]` extra), `models/boosting.py` (`gbm` behind `[boosting]`). 100 tests
+green with all extras; 88 pass + deep/boosting skip cleanly without them.
+
+**Decisions & lessons:**
+
+1. **Import-guard pattern works as designed:** `models/deep/__init__` calls
+   `require("torch", extra="deep")`; `models/__init__` catches ImportError.
+   Verified both directions — with torch absent the CLI lists no deep models
+   and prints the install hint; with torch present all three register.
+2. **MLP outputs joint quantiles** (one net → n_leads × n_quantiles heads,
+   pinball loss, monotonicity by sorting at predict). LSTM is the sequence
+   baseline (deterministic). Both standardize inputs/targets.
+3. **PINN promise is now a regression test:** identical CNNs trained with
+   `lambda_phys=1` vs `0`; the constrained one has a measurably lower PDE
+   residual on held-out autoregressive rollouts (torch physics ops are exact
+   mirrors of `physics/advection.py`, periodic BC via `torch.roll` and
+   circular conv padding). grid_pinn also beats persistence at ≥3h leads and
+   slightly beats the hybrid at short leads in the demo.
+4. **LightGBM without sklearn:** the familiar `LGBMRegressor` wrapper
+   secretly requires scikit-learn; the native `lgb.train`/`lgb.Dataset` API
+   does not — used the native API to keep the extra's footprint honest.
+5. **GBM coverage lesson (kept as a test comment too):** quantile trees
+   cannot extrapolate beyond the training range. Trained on Jan–Mar and
+   verified on April, the 10–90 band covered only 46% of observations; with
+   a 13-month window (full seasonal cycle seen) coverage is healthy. Generic
+   caution for tree models on trending/seasonal data.
+6. Sandbox note: plain `pip install torch` resolved to a CUDA build
+   (2.13+cu130) that runs fine on CPU; the README documents the
+   `--extra-index-url .../whl/cpu` route for a lean install.
+
+---
