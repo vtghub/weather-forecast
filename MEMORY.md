@@ -294,3 +294,31 @@ orchestrator; CLI; examples; CI for core-only and deep builds.
    the synthetic wind covariate exercises it).
 
 ---
+
+## 2026-07-26 — M10: Forecast serialization, file source, `evaluate` CLI
+
+**What exists now:** `io.py` (`save_forecast`/`load_forecast`/`load_dataset`),
+`data/file.py` (`file` source), `Experiment.run()` saves `forecast_<label>.nc`
+alongside `evaluation.csv` when `output_dir` is set, and the previously
+deferred `weather-forecast evaluate` subcommand. New `[io]` extra
+(h5netcdf). 109 tests green, ruff clean. This closes roadmap item 2 from M9.
+
+**Decisions:**
+
+1. **Two forecast formats:** `.nc` (interchange; kind/task/model_name stored
+   in self-describing attrs, requires the `[io]` extra) and `.pkl` (stdlib
+   fallback so serialization works in a core-only install). The orchestrator
+   picks `.nc` when the engine is present, `.pkl` otherwise.
+2. **The artifact loop is a test**: generate → run (via the new `file`
+   source) → evaluate saved forecasts against the CSV, with ACC from a
+   `--train` climatology — the whole workflow runs headless from files.
+3. **Pandas CSV datetime pitfall (cost a debugging round):** `to_csv` decides
+   date-only-vs-full formatting *per write chunk*, so one file contained both
+   `2023-01-03` and `2023-01-03 00:00:00`; `parse_dates=` silently keeps such
+   a mixed column as strings (pandas 3). Fix on both sides: write with an
+   explicit `date_format`, and parse with `pd.to_datetime(..., format="mixed")`.
+4. `evaluate` skips ACC with a printed note when no `--train` file is given
+   rather than erroring — the metric is impossible without a climatology and
+   the rest of the report is still useful.
+
+---

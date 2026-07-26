@@ -1,6 +1,7 @@
 """Command-line interface.
 
-Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``.
+Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``,
+``evaluate`` (saved forecast files vs. an observations file).
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ def _cmd_generate(args) -> int:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     frame = ds.to_dataframe().reset_index()
-    frame.to_csv(out, index=False)
+    frame.to_csv(out, index=False, date_format="%Y-%m-%d %H:%M:%S")
     print(f"wrote {len(frame)} rows ({args.mode} mode) to {out}")
     return 0
 
@@ -50,6 +51,37 @@ def _cmd_run(args) -> int:
     report = Experiment(config).run()
     print(report.summary())
     _print_skill(report)
+    return 0
+
+
+def _cmd_evaluate(args) -> int:
+    from weather_forecast.climatology import Climatology
+    from weather_forecast.evaluation import Evaluator
+    from weather_forecast.io import load_dataset, load_forecast
+
+    truth = load_dataset(args.truth)
+    forecasts = {}
+    for path in args.forecasts:
+        forecast = load_forecast(path)
+        label = forecast.model_name
+        if label in forecasts:  # same model evaluated twice -> disambiguate
+            label = f"{label}:{Path(path).stem}"
+        forecasts[label] = forecast
+
+    metrics = args.metrics.split(",")
+    climatology = None
+    if args.train:
+        target = next(iter(forecasts.values())).task.target
+        climatology = Climatology.fit(load_dataset(args.train), target)
+    elif "acc" in metrics:
+        print("note: acc skipped (pass --train <file> to fit a climatology)")
+        metrics = [m for m in metrics if m != "acc"]
+
+    report = Evaluator(metrics=metrics, climatology=climatology).evaluate(forecasts, truth)
+    print(report.summary())
+    _print_skill(report)
+    if args.output:
+        print(f"saved {report.save(args.output)}")
     return 0
 
 
@@ -138,7 +170,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo = sub.add_parser("demo", help="self-contained comparison on synthetic data")
     p_demo.add_argument("--kind", choices=["station", "grid", "both"], default="both")
     p_demo.add_argument("--seed", type=int, default=42)
-    p_demo.add_argument("--output", help="directory for evaluation CSVs")
+    p_demo.add_argument("--output", help="directory for evaluation CSVs + forecast files")
+
+    p_eval = sub.add_parser("evaluate", help="score saved forecast files against observations")
+    p_eval.add_argument("forecasts", nargs="+", help="forecast files (.nc or .pkl)")
+    p_eval.add_argument("--truth", required=True, help="observations file (.csv or .nc)")
+    p_eval.add_argument("--train", help="training-period observations to fit the acc/skill climatology")
+    p_eval.add_argument("--metrics", default="rmse,mae,bias,crps")
+    p_eval.add_argument("--output", help="directory for evaluation.csv")
 
     return parser
 
@@ -154,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         "generate": _cmd_generate,
         "run": _cmd_run,
         "demo": _cmd_demo,
+        "evaluate": _cmd_evaluate,
     }
     return handlers[args.command](args)
 

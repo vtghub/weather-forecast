@@ -53,4 +53,9 @@ class Experiment:
         if cfg.output_dir is not None:
             path = report.save(cfg.output_dir)
             log.info("saved %s", path)
+            from weather_forecast.io import default_forecast_suffix, save_forecast
+
+            suffix = default_forecast_suffix()
+            for label, forecast in forecasts.items():
+                save_forecast(forecast, cfg.output_dir / f"forecast_{label}{suffix}")
         return report

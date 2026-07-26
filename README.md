@@ -19,6 +19,7 @@ pip install -e ".[dev]"          # core: numpy, pandas, xarray (nothing else)
 pip install -e ".[deep]"  --extra-index-url https://download.pytorch.org/whl/cpu
                                  # optional: torch models (mlp, lstm, grid_pinn)
 pip install -e ".[boosting]"     # optional: lightgbm model
+pip install -e ".[io]"           # optional: NetCDF forecast/observation files
 ```
 
 The core install has **no** scipy/sklearn/torch — deep-learning models appear
@@ -32,6 +33,11 @@ weather-forecast demo            # station + grid comparison on synthetic data
 weather-forecast list-plugins    # what's registered
 weather-forecast run examples/experiment.toml
 python examples/quickstart.py    # the library API in 40 lines
+
+# the artifact loop: data file -> experiment -> saved forecasts -> re-scoring
+weather-forecast generate --out obs.csv
+weather-forecast run my_experiment.toml --output runs/exp1   # writes forecast_*.nc too
+weather-forecast evaluate runs/exp1/forecast_*.nc --truth obs.csv --train obs.csv
 ```
 
 The demo trains persistence, climatology, ridge autoregression and a hybrid
@@ -85,6 +91,7 @@ the `weather_forecast.plugins` entry-point group with zero framework changes.
 |---|---|---|
 | source | `synthetic` | station mode (cycles + correlated AR(1) noise) and grid mode (integrates 2D advection–diffusion with stochastic forcing) |
 | source | `open_meteo` | free/keyless API; ERA5-backed archive; fixture-tested offline |
+| source | `file` | replay saved observations (.csv from `generate`, or .nc) for reproducible experiments |
 | model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
 | model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |
 | model | `hybrid_physics` | NeuralGCM pattern at toy scale: fitted advection–diffusion core + learned per-cell wind correction; stochastic-physics ensembles |
