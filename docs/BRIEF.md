@@ -1,0 +1,69 @@
+# Repo Brief
+
+One page to orient a new reader. For depth, follow the links at the bottom.
+
+## What
+
+`weather-forecast` is a modular Python framework for building, running, and
+evaluating weather forecasting experiments: pluggable data sources →
+leakage-safe features → interchangeable models → WeatherBench-2-style
+probabilistic evaluation, driven by a CLI and TOML/JSON configs.
+
+## Why
+
+The 2023–2026 ML-weather wave (GraphCast, GenCast, Aurora, ECMWF AIFS,
+NeuralGCM — see [RESEARCH.md](RESEARCH.md)) settled three things this repo
+bakes in as architecture rather than afterthoughts:
+
+1. **Probabilistic forecasts are first-class** — every model emits a
+   `Forecast` of kind deterministic / gaussian / quantile / ensemble, and
+   CRPS scores all four comparably.
+2. **Physics and ML compose** — one advection–diffusion PDE is integrated by
+   the synthetic generator, stepped by the hybrid model, and enforced as a
+   soft constraint in the PINN, all with the same discretization.
+3. **Everything is a swappable component** — three registries
+   (`DATA_SOURCES`, `MODELS`, `METRICS`) plus a
+   `weather_forecast.plugins` entry-point group for third-party packages,
+   modeled on ECMWF's Anemoi decomposition.
+
+## Status
+
+- ~11 feature commits, **109 tests**, ruff-clean; CI covers core-only and
+  full-extras builds. Everything runs offline on CPU in minutes.
+- Dependency tiers: core = numpy/pandas/xarray; extras `[deep]` (torch),
+  `[boosting]` (lightgbm), `[io]` (h5netcdf).
+- Branch model: feature branches → `develop` (integration) → `main`
+  (release), merged with `--no-ff`.
+
+## Repo map
+
+| Path | What it is |
+|---|---|
+| `src/weather_forecast/registry.py` | plugin registries + entry-point discovery |
+| `src/weather_forecast/types.py` | `Forecast`, `ForecastTask`, verification alignment |
+| `src/weather_forecast/data/` | synthetic, open_meteo, file sources |
+| `src/weather_forecast/features/` | leakage-safe feature pipeline, chronological splits |
+| `src/weather_forecast/physics/` | the shared advection–diffusion FD ops |
+| `src/weather_forecast/models/` | baselines, ridge, hybrid, gbm, `deep/` (mlp/lstm/pinn) |
+| `src/weather_forecast/metrics/` + `evaluation/` | WB2 metrics, Evaluator, reports |
+| `src/weather_forecast/pipeline/` + `cli.py` + `config.py` | orchestrator, CLI, configs |
+| `src/weather_forecast/io.py` | forecast/dataset file IO |
+| `tests/` | 109 offline tests incl. skill assertions and fixtures |
+| `examples/` | quickstart script + sample experiment config |
+
+## Living documents (and when to update each)
+
+| Document | Purpose | Update when… |
+|---|---|---|
+| [README](../README.md) | install, quickstart, component tables | user-facing behavior changes |
+| **BRIEF** (this file) | one-page orientation | status/structure shifts |
+| [ARCHITECTURE](ARCHITECTURE.md) | architecture / feature / request-flow diagrams | in the same commit as any structural change |
+| [MEMORY](../MEMORY.md) | append-only decision & lesson log | every milestone |
+| [RESEARCH](RESEARCH.md) | literature review grounding the design | new relevant literature |
+
+## Roadmap (from MEMORY.md)
+
+1. Live Open-Meteo end-to-end run (needs a networked machine).
+2. Ensemble calibration for hybrid/PINN at long leads (underdispersive).
+3. ERA5/WeatherBench-Zarr source; graph models; hard-constraint layers.
+4. Multi-variable tasks (covariates are plumbed, barely exercised).
