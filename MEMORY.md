@@ -1,0 +1,348 @@
+# Project Memory
+
+Running log of design decisions, rationale, and progress. Appended at every
+milestone — newest entries at the bottom. Read this first when picking the
+project back up.
+
+---
+
+## 2026-07-26 — M1: Foundations & scaffolding
+
+**What exists now:** package skeleton (`src/weather_forecast/`), plugin
+registry, core types (`Forecast`, `ForecastTask`), optional-dependency guards,
+pyproject with extras, CI workflow, this file, `docs/RESEARCH.md`.
+
+**Foundational decisions:**
+
+1. **Registry/plugin architecture** (`registry.py`). Data sources, models, and
+   metrics are all plugins: built-ins self-register via decorators, third
+   parties hook in through the `weather_forecast.plugins` entry-point group
+   without touching this repo. Inspired by ECMWF's Anemoi decomposition of the
+   forecasting workflow into composable packages.
+2. **`xarray.Dataset` is the canonical container everywhere.** One type covers
+   both station data `(time, station)` and gridded data `(time, y, x)` — which
+   is exactly the split between statistical/point models and physics-informed
+   grid models. Tabular matrices exist only transiently inside the feature
+   pipeline.
+3. **Probabilistic output is first-class** (`Forecast.kind ∈ {deterministic,
+   gaussian, quantile, ensemble}`). GenCast beating ECMWF ENS made ensembles
+   the frontier; a deterministic-only API would be designing for 2022.
+4. **Dependency discipline:** core = numpy + pandas + xarray, nothing else.
+   torch behind `[deep]`, lightgbm behind `[boosting]`. Deliberately no scipy
+   (hand-rolled, tested erf/norm_ppf in `metrics/_math.py`), no sklearn
+   (closed-form ridge), no PyYAML (stdlib `tomllib`/JSON configs).
+5. **Offline-first.** The dev sandbox blocks live weather APIs, and a
+   framework testable without network is simply better engineering: the
+   synthetic generator is a real data source (not a mock), and the Open-Meteo
+   connector is tested against recorded JSON fixtures via an injectable
+   transport.
+6. **Forecast indexing convention:** `(init_time, lead_time)` with
+   `valid_time = init_time + lead_time` — WeatherBench 2's verification
+   layout, adopted wholesale.
+
+**Open questions:** none blocking; lightgbm model is a stretch goal at the end.
+
+---
+
+## 2026-07-26 — M2: Data layer (physics ops, synthetic source, Open-Meteo, climatology)
+
+**What exists now:** `physics/` (GridSpec + upwind advection–diffusion FD ops),
+`data/synthetic.py` (station + grid modes), `data/open_meteo.py` (fixture-tested
+connector), `climatology.py`. 40 tests green.
+
+**Decisions:**
+
+1. **One discretization to rule them all.** `physics/advection.py` (upwind
+   advection + 5-point Laplacian, periodic via `np.roll`, CFL sub-stepping) is
+   used by the synthetic grid generator, will be the hybrid model's core, and
+   will be mirrored in torch for the PINN residual — so "the physics" means one
+   consistent thing everywhere. Upwind chosen over central differencing for
+   monotone stability (verified: a translated blob never goes negative).
+2. **The synthetic grid data genuinely obeys the PDE it claims to.** Grid mode
+   *integrates* advection–diffusion with OU-in-time low-wavenumber stochastic
+   forcing; the test suite verifies the trajectory's PDE residual is ≪ that of
+   a shuffled trajectory. This makes physics-informed losses meaningful later.
+3. **Station mode is statistically honest:** seasonal + diurnal cycles,
+   AR(1)/OU temporal noise (lag-1 autocorrelation asserted), distance-kernel
+   cross-station correlation (near-vs-far correlation asserted). Statistical
+   models will have real structure to learn, and leakage bugs will show.
+4. **Open-Meteo transport injection.** `build_url`/`parse_response` are pure
+   functions; the source takes `transport: Callable[[url], dict]`. Tests use
+   recorded JSON fixtures — zero network in the suite (sandbox blocks it anyway).
+5. **Climatology bins by (month, hour)** rather than WB2's day-of-year window:
+   with months (not decades) of data, day-of-year × hour bins would hold ~1
+   sample. Documented as the intentional small-data trade-off; `mean_at` also
+   accepts 2-D `(init_time, lead_time)` valid-time arrays for the ACC metric.
+6. **Test math fixes worth remembering:** advective-form (non-flux) upwind with
+   *spatially varying* wind does not conserve the domain mean exactly — the
+   conservation test uses uniform wind, where the one-sided differences
+   telescope to exact conservation. And modern xarray forbids `float()` on
+   size-1 (but 1-D) arrays — use `.item()`.
+
+---
+
+## 2026-07-26 — M3: Feature pipeline & chronological splits
+
+**What exists now:** `features/pipeline.py` (`FeatureConfig`, `make_supervised`),
+`features/splits.py` (`TimeSplit`). 49 tests green.
+
+**Decisions:**
+
+1. **Leakage rules enforced by construction and by test.** Every feature at
+   issue time `t` uses data `<= t` (lags shift backward, rolling windows end
+   at `t`); the target is the value at `t + lead`. The leakage test tampers
+   with all data after a cutoff and asserts feature rows at/before the cutoff
+   are bit-identical.
+2. **X is a `(time, station)`-indexed DataFrame; y a Series** — tabular data
+   exists only in this transient form for statistical models; grid models
+   never come through here.
+3. **Per-lead-time supervised sets** (`lead_steps` argument) rather than one
+   multi-output set: matches the per-lead model fitting the ridge/boosting
+   models use, and keeps the target definition unambiguous.
+4. **Avoided `DataFrame.stack()`** (API churn across pandas 2→3): manual
+   row-major reshape with a `MultiIndex.from_product`.
+5. `TimeSplit.init_times` picks forecast issue times spaced `every` apart and
+   guarantees every lead still verifies inside the test period — evaluation
+   never runs off the end of the data.
+
+---
+
+## 2026-07-26 — M4: Metrics & evaluator
+
+**What exists now:** `metrics/deterministic.py` (rmse, mae, bias, acc),
+`metrics/probabilistic.py` (crps, spread_skill), `evaluation/evaluator.py`
+(`Evaluator` → `EvaluationReport` with tables, skill scores, CSV export).
+65 tests green.
+
+**Decisions:**
+
+1. **`crps` is one metric that dispatches on forecast kind** — Hersbach
+   estimator for ensembles, closed form for gaussian, 2×mean-pinball for
+   quantile output, plain absolute error for deterministic. Every model gets
+   a comparable probabilistic score instead of per-kind metric names.
+2. **All metrics reduce to one value per `lead_time`** (mean over init times
+   and space, NaN-safe) — WB2's reporting convention; the report reshapes
+   from there (model × lead tables, skill vs any reference model).
+3. **ACC refuses to run without a climatology** rather than silently
+   correlating raw values — the seasonal cycle would flatter calendar-aware
+   models. Climatology is fit on *training* data and passed in.
+4. **Hand-computed references in tests:** CRPS(N(0,1), y=0) = (√2−1)/√π;
+   two-member ensemble {0,2} vs y=1 → 0.5; quantile-CRPS of 99 Gaussian
+   quantiles matches the closed form to 0.02; erf vs `math.erf` at atol 1e-15;
+   `norm_ppf` round-trips through `norm_cdf` at 1e-12.
+5. **Lesson: spread–skill needs samples.** With 2 init times × 2 stations the
+   per-lead RMSE estimate is so noisy the "reliable ensemble ⇒ ratio ≈ 1"
+   test failed spuriously; fixed by evaluating over ~60 init times, not by
+   loosening the assertion.
+
+---
+
+## 2026-07-26 — M5: Baselines & ridge autoregression
+
+**What exists now:** `models/base.py` (Model ABC + forecast-shell helpers),
+`models/baselines.py` (persistence, climatology), `models/linear.py`
+(RidgeAR). 74 tests green, including the first end-to-end skill comparison.
+
+**Decisions:**
+
+1. **`predict(history, init_times)` as the universal inference contract**:
+   history contains data up to each init; models only look backward. This one
+   signature covers persistence (reads the init-time obs), feature models
+   (build lags from history) and later autoregressive grid rollouts.
+2. **Feature pipeline refactor:** `build_features` (X only, usable at predict
+   time) split out of `make_supervised` (X, y for training) so inference
+   never constructs targets. RidgeAR raises a clear "spin-up" error if
+   history is too short for its lags.
+3. **RidgeAR is scipy/sklearn-free:** standardized features + unpenalized
+   intercept + normal-equations solve. Gaussian output; per-lead residual σ
+   estimated on a chronological 25% tail of training (fit on head, measure on
+   tail, then refit coefficients on everything) — training-row residuals
+   would understate σ.
+4. **ClimatologyModel defaults to gaussian output** (deterministic mean/std
+   from the fitted bins) with an ensemble option (Gaussian draws) to exercise
+   ensemble metrics end to end.
+5. **Verified skill ordering on synthetic data:** ridge < persistence and
+   ridge < climatology (RMSE) at every lead ≥ 6h, and ridge's gaussian CRPS
+   beats persistence's degenerate CRPS. σ grows with lead, as it must.
+
+---
+
+## 2026-07-26 — M6: Hybrid physics model (NeuralGCM at toy scale, torch-free)
+
+**What exists now:** `models/hybrid.py` (`hybrid_physics`). 80 tests green.
+
+**Design:** per-(hour, cell) climatology separates the diurnal cycle; the
+physics core steps the anomaly with effective global (u, v, κ) estimated from
+the training tendency budget by least squares (test verifies they land near
+the generator's true mean wind); ensembles from smooth perturbed initial
+conditions with an unperturbed control member.
+
+**The important lesson (first attempt failed and was redesigned):** the
+learned correction was initially a translation-invariant 3×3-stencil ridge
+mapping the stepped state to the one-step residual. It won at short leads but
+*lost to the pure physics core beyond ~6h* — the stencil can only express
+position-independent corrections, so what it actually fit was stochastic
+forcing noise, which compounds over an autoregressive rollout. The systematic
+error of the core is *spatially varying advection* (the generator's wind
+field varies ±30% across the domain; the core's u, v are global scalars).
+Redesigned correction: **per-cell wind deltas** Δu(y,x), Δv(y,x), a
+vectorized 2×2 ridge solve per cell against the one-step residual, applied as
+an extra advection term inside the rollout. Physics-motivated correction of
+exactly what the core can't represent → beats pure physics at *every* lead.
+General principle recorded: correct a physics core in *parameter space*, not
+in raw state space, unless you have position-aware capacity and lots of data.
+
+---
+
+## 2026-07-26 — M7: Orchestrator, CLI, demo (+ ensemble stochastic physics)
+
+**What exists now:** `config.py` (TOML/JSON → dataclasses), `pipeline/
+orchestrator.py` (`Experiment.run()`), `cli.py` (`list-plugins | generate |
+run | demo`), `examples/quickstart.py`, `examples/experiment.toml`. 87 tests
+green; `weather-forecast demo` runs both a station and a grid comparison.
+
+**Decisions:**
+
+1. **Configs are TOML (stdlib `tomllib`) or JSON**, parsed into dataclasses;
+   models/sources are `PluginSpec {name, params}` resolved through the
+   registries — a config file can reference third-party plugins with zero
+   framework changes.
+2. **Protocol in the orchestrator:** fit on train only; forecast from init
+   times inside test; evaluate against test; ACC/skill climatology fit on
+   train. Models receive full history at predict time (contract says they
+   only look backward).
+3. **`evaluate` CLI subcommand deferred**: it needs a serialized-Forecast
+   file format (and an xarray IO engine dependency) — out of scope for now;
+   `EvaluationReport.save` CSV covers persistence of results.
+4. **Ensemble spread fix:** demo revealed hybrid ensemble spread *collapsing*
+   with lead (IC perturbations diffuse away; spread/skill 0.002 at +24h).
+   First fix (white-in-time per-step kicks scaled by the fitted one-step
+   residual) didn't work — diffusion dissipates white noise as fast as it's
+   injected, spread stayed flat. Correct fix: **AR(1)-in-time smooth forcing**
+   (decorrelation ~1 day, mirroring how forcing errors actually behave);
+   temporally coherent kicks accumulate and spread now grows with lead.
+   Still underdispersive at +24h (~0.07 spread/skill) since true long-lead
+   error is dominated by unpredictable large-scale forcing — recorded as a
+   known limitation, not hidden.
+5. **Demo results are physically sensible** (worth remembering as sanity
+   anchors): station ridge skill ≈ 0.75–0.91 vs climatology; grid persistence
+   catastrophic at 6–12h but *recovers at +24h* (same hour of day → diurnal
+   cycle cancels); climatology's ACC is NaN by construction (its anomalies
+   are identically zero).
+
+---
+
+## 2026-07-26 — M8: Deep extra (MLP, LSTM, PINN) + boosting extra (GBM)
+
+**What exists now:** `models/deep/` (`mlp`, `lstm`, `grid_pinn` behind the
+`[deep]` extra), `models/boosting.py` (`gbm` behind `[boosting]`). 100 tests
+green with all extras; 88 pass + deep/boosting skip cleanly without them.
+
+**Decisions & lessons:**
+
+1. **Import-guard pattern works as designed:** `models/deep/__init__` calls
+   `require("torch", extra="deep")`; `models/__init__` catches ImportError.
+   Verified both directions — with torch absent the CLI lists no deep models
+   and prints the install hint; with torch present all three register.
+2. **MLP outputs joint quantiles** (one net → n_leads × n_quantiles heads,
+   pinball loss, monotonicity by sorting at predict). LSTM is the sequence
+   baseline (deterministic). Both standardize inputs/targets.
+3. **PINN promise is now a regression test:** identical CNNs trained with
+   `lambda_phys=1` vs `0`; the constrained one has a measurably lower PDE
+   residual on held-out autoregressive rollouts (torch physics ops are exact
+   mirrors of `physics/advection.py`, periodic BC via `torch.roll` and
+   circular conv padding). grid_pinn also beats persistence at ≥3h leads and
+   slightly beats the hybrid at short leads in the demo.
+4. **LightGBM without sklearn:** the familiar `LGBMRegressor` wrapper
+   secretly requires scikit-learn; the native `lgb.train`/`lgb.Dataset` API
+   does not — used the native API to keep the extra's footprint honest.
+5. **GBM coverage lesson (kept as a test comment too):** quantile trees
+   cannot extrapolate beyond the training range. Trained on Jan–Mar and
+   verified on April, the 10–90 band covered only 46% of observations; with
+   a 13-month window (full seasonal cycle seen) coverage is healthy. Generic
+   caution for tree models on trending/seasonal data.
+6. Sandbox note: plain `pip install torch` resolved to a CUDA build
+   (2.13+cu130) that runs fine on CPU; the README documents the
+   `--extra-index-url .../whl/cpu` route for a lean install.
+
+---
+
+## 2026-07-26 — M9: Wrap-up
+
+**Final state:** 100 tests green with all extras (88 + skips without),
+`ruff check` clean, README rewritten with real demo output, `gbm` added to
+the station demo roster (now 5 models), demo training window widened to 12
+months so tree/NN models see a full seasonal cycle.
+
+**Delivered:** registry-driven framework (3 registries + entry-point group);
+2 data sources; 8 models spanning baselines → statistics → boosting → deep →
+physics-informed; 7 metrics; evaluator with skill scores; TOML/JSON-config
+orchestrator; CLI; examples; CI for core-only and deep builds.
+
+**Where to take it next (in rough priority order):**
+1. Real-data end-to-end run with `open_meteo` from a networked machine
+   (connector is fixture-tested but has never touched the live API from
+   this sandbox — the proxy blocks it).
+2. Forecast serialization (NetCDF/zarr engine choice) to enable the deferred
+   `evaluate` CLI subcommand and forecast archiving.
+3. Hybrid/PINN ensemble calibration: both are underdispersive at long leads;
+   candidates are inflation tuning, CRPS-trained spread, or turning the PINN
+   into a proper probabilistic model (quantile or diffusion head).
+4. More plugins: an ERA5/WeatherBench-Zarr source, a graph model over
+   stations, hard-constraint (conservation-projection) layers.
+5. Multi-variable tasks (`covariates` is plumbed through configs but only
+   the synthetic wind covariate exercises it).
+
+---
+
+## 2026-07-26 — M10: Forecast serialization, file source, `evaluate` CLI
+
+**What exists now:** `io.py` (`save_forecast`/`load_forecast`/`load_dataset`),
+`data/file.py` (`file` source), `Experiment.run()` saves `forecast_<label>.nc`
+alongside `evaluation.csv` when `output_dir` is set, and the previously
+deferred `weather-forecast evaluate` subcommand. New `[io]` extra
+(h5netcdf). 109 tests green, ruff clean. This closes roadmap item 2 from M9.
+
+**Decisions:**
+
+1. **Two forecast formats:** `.nc` (interchange; kind/task/model_name stored
+   in self-describing attrs, requires the `[io]` extra) and `.pkl` (stdlib
+   fallback so serialization works in a core-only install). The orchestrator
+   picks `.nc` when the engine is present, `.pkl` otherwise.
+2. **The artifact loop is a test**: generate → run (via the new `file`
+   source) → evaluate saved forecasts against the CSV, with ACC from a
+   `--train` climatology — the whole workflow runs headless from files.
+3. **Pandas CSV datetime pitfall (cost a debugging round):** `to_csv` decides
+   date-only-vs-full formatting *per write chunk*, so one file contained both
+   `2023-01-03` and `2023-01-03 00:00:00`; `parse_dates=` silently keeps such
+   a mixed column as strings (pandas 3). Fix on both sides: write with an
+   explicit `date_format`, and parse with `pd.to_datetime(..., format="mixed")`.
+4. `evaluate` skips ACC with a printed note when no `--train` file is given
+   rather than erroring — the metric is impossible without a climatology and
+   the rest of the report is still useful.
+
+---
+
+## 2026-07-26 — M11: Diagrams, repo brief, branch model
+
+**What exists now:** `docs/ARCHITECTURE.md` (three Mermaid diagrams:
+layered architecture, feature mindmap, request-flow sequences for `run` and
+`evaluate`), `docs/BRIEF.md` (one-page orientation with repo map and the
+living-documents table), README refreshed (Mermaid pipeline diagram, docs
+index, branching note). Branch structure: feature branch →
+`develop` (integration) → `main` (release), merged `--no-ff`.
+
+**Decisions:**
+
+1. **Diagrams are code (Mermaid), not images** — they render on GitHub,
+   diff in review, and can honor the same incremental-update convention as
+   this file. The rule is written into ARCHITECTURE.md itself: update the
+   diagrams *in the same commit* as the structural change they describe.
+2. **Four living documents with distinct jobs** (README = user-facing,
+   BRIEF = orientation, ARCHITECTURE = diagrams, MEMORY = decisions/lessons);
+   BRIEF.md carries the when-to-update table so the set stays coherent.
+3. **Branch model matches the mcp-native-core convention** the user already
+   uses: features land on `develop`, `develop` promotes to `main`; `--no-ff`
+   merges keep milestone boundaries visible in `git log --graph`.
+
+---

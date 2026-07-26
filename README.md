@@ -1,1 +1,153 @@
 # weather-forecast
+
+A modular, plug-and-play weather forecasting framework in Python: pluggable
+data sources → leakage-safe features → interchangeable models (baselines,
+classical statistics, physics-informed, deep learning) → WeatherBench-2-style
+probabilistic evaluation.
+
+Built after a review of the 2023–2026 ML-weather literature (GraphCast,
+GenCast, Aurora, ECMWF AIFS/Anemoi, NeuralGCM, PINNs — see
+[docs/RESEARCH.md](docs/RESEARCH.md)), it adopts the field's three big
+lessons at library scale: **probabilistic forecasts are first-class**,
+**physics and ML compose**, and **everything is a swappable component**.
+The running design log lives in [MEMORY.md](MEMORY.md).
+
+## Install
+
+```bash
+pip install -e ".[dev]"          # core: numpy, pandas, xarray (nothing else)
+pip install -e ".[deep]"  --extra-index-url https://download.pytorch.org/whl/cpu
+                                 # optional: torch models (mlp, lstm, grid_pinn)
+pip install -e ".[boosting]"     # optional: lightgbm model
+pip install -e ".[io]"           # optional: NetCDF forecast/observation files
+```
+
+The core install has **no** scipy/sklearn/torch — deep-learning models appear
+in the registry only when torch is installed, and everything else works
+without it.
+
+## Quickstart
+
+```bash
+weather-forecast demo            # station + grid comparison on synthetic data
+weather-forecast list-plugins    # what's registered
+weather-forecast run examples/experiment.toml
+python examples/quickstart.py    # the library API in 40 lines
+
+# the artifact loop: data file -> experiment -> saved forecasts -> re-scoring
+weather-forecast generate --out obs.csv
+weather-forecast run my_experiment.toml --output runs/exp1   # writes forecast_*.nc too
+weather-forecast evaluate runs/exp1/forecast_*.nc --truth obs.csv --train obs.csv
+```
+
+The demo trains persistence, climatology, ridge autoregression and a hybrid
+physics model (plus MLP/PINN when torch is present and GBM when lightgbm is),
+evaluates them on held-out data, and prints model × lead-time tables:
+
+```
+== rmse ==
+                 +1h      +3h      +6h     +12h     +24h
+model
+ridge_ar       0.579    0.933    1.262    1.495    1.581
+gbm            0.602    0.982    1.360    1.873    1.786
+mlp            0.747    1.052    1.336    1.638    1.664
+persistence    0.926    2.348    4.174    5.835    1.919
+climatology    6.461    6.626    7.321    7.308    7.284
+
+== skill (1 - rmse/rmse[climatology]; positive = better) ==
+ridge_ar       0.910    0.859    0.828    0.795    0.783
+```
+
+No network needed: the synthetic source generates physically plausible data
+(seasonal/diurnal cycles, correlated noise; the grid mode *integrates* a real
+advection–diffusion PDE). The Open-Meteo connector fetches real observations
+when you do have network access.
+
+## Architecture
+
+```mermaid
+graph LR
+    SRC["DataSource<br/>(registry)"] -->|xr.Dataset<br/>time,station / time,y,x| SPLIT["TimeSplit<br/>train / val / test"]
+    SPLIT -->|train| FIT["Model.fit(train)<br/>(registry)"]
+    FIT --> PRED["Model.predict(history, init_times)"]
+    PRED --> FC["Forecast<br/>kind ∈ deterministic · gaussian<br/>· quantile · ensemble"]
+    CLIM["Climatology<br/>(train-fitted)"] --> EV
+    FC --> EV["Evaluator<br/>rmse mae bias acc crps spread_skill<br/>(registry)"]
+    EV --> REP["EvaluationReport<br/>tables · skill scores · CSV"]
+```
+
+Three registries — `DATA_SOURCES`, `MODELS`, `METRICS` — drive everything.
+Components self-register with a decorator; external packages plug in through
+the `weather_forecast.plugins` entry-point group with zero framework changes.
+Full diagrams (layered architecture, feature map, request-flow sequences)
+live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Built-in components
+
+| | name | notes |
+|---|---|---|
+| source | `synthetic` | station mode (cycles + correlated AR(1) noise) and grid mode (integrates 2D advection–diffusion with stochastic forcing) |
+| source | `open_meteo` | free/keyless API; ERA5-backed archive; fixture-tested offline |
+| source | `file` | replay saved observations (.csv from `generate`, or .nc) for reproducible experiments |
+| model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
+| model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |
+| model | `hybrid_physics` | NeuralGCM pattern at toy scale: fitted advection–diffusion core + learned per-cell wind correction; stochastic-physics ensembles |
+| model | `gbm` *(boosting)* | LightGBM quantile regressors per (lead, quantile), native API (no sklearn) |
+| model | `mlp`, `lstm` *(deep)* | quantile-head MLP (pinball loss), sequence LSTM |
+| model | `grid_pinn` *(deep)* | CNN rollout trained with MSE + λ·‖PDE residual‖² (differentiable torch physics ops) |
+| metric | `rmse mae bias acc` | deterministic, per lead time, ACC vs train-fitted climatology |
+| metric | `crps`, `spread_skill` | CRPS dispatches on forecast kind (ensemble/gaussian/quantile/deterministic) |
+
+### The physics thread
+
+One PDE — 2D advection–diffusion on a periodic grid — appears three times,
+discretized identically (`physics/advection.py` and its torch mirror):
+the synthetic grid generator **integrates** it, the hybrid model **steps** it
+and learns corrections to it, and the PINN is **penalized** for violating it.
+So the physics constraint is meaningful (the data really obeys the equation),
+while everything trains in seconds-to-minutes on a laptop CPU.
+
+## Writing a plugin
+
+```python
+from weather_forecast import MODELS
+from weather_forecast.models.base import Model
+
+@MODELS.register("my_model")
+class MyModel(Model):
+    output_kind = "gaussian"
+    def fit(self, train): ...
+    def predict(self, history, init_times): ...
+```
+
+Ship it in your own package by pointing an entry point at the module:
+
+```toml
+[project.entry-points."weather_forecast.plugins"]
+my_plugin = "my_package.models"
+```
+
+`weather-forecast list-plugins` will pick it up automatically.
+
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [docs/BRIEF.md](docs/BRIEF.md) | one-page repo orientation |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture, feature, and request-flow diagrams (updated with the code) |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | the 2023–2026 literature review grounding the design |
+| [MEMORY.md](MEMORY.md) | append-only decision & lesson log, one entry per milestone |
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest -q            # offline, no network needed; deep tests skip without torch
+ruff check src tests
+```
+
+Branching: feature branches merge into `develop` (integration), and `develop`
+is promoted to `main` (release) — merges use `--no-ff` so milestones stay
+visible in history. Conventions: append a `MEMORY.md` entry per milestone,
+and update `docs/ARCHITECTURE.md` in the same commit as any structural
+change.
