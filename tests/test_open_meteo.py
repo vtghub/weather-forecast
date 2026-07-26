@@ -83,3 +83,68 @@ def test_source_rejects_non_hourly_freq():
     src = OpenMeteoSource(0, 0, transport=fixture_transport("open_meteo_archive.json"))
     with pytest.raises(ValueError, match="freq='1h'"):
         src.load("2024-01-01", "2024-01-02", freq="3h")
+
+
+# ------------------------------------------------------------ zip/country geocoding
+
+def test_source_from_zip_code_geocodes_and_loads():
+    geo_transport = fixture_transport("zippopotam_us_90210.json")
+    weather_transport = fixture_transport("open_meteo_archive.json")
+    src = OpenMeteoSource(
+        zip_code="90210", country="US",
+        transport=weather_transport, geocode_transport=geo_transport,
+    )
+    assert geo_transport.last_url == "https://api.zippopotam.us/US/90210"
+    assert src.latitude == pytest.approx(34.103)
+    assert src.longitude == pytest.approx(-118.4065)
+    assert src.place_name == "Beverly Hills"
+    assert src.station == "Beverly Hills"
+
+    ds = src.load("2024-01-01", "2024-01-01 05:00")
+    assert weather_transport.last_url.startswith("https://archive-api.open-meteo.com")
+    assert "latitude=34.1030" in weather_transport.last_url
+    assert ds.attrs["place_name"] == "Beverly Hills"
+    assert ds.attrs["zip_code"] == "90210"
+    assert ds.attrs["country"] == "US"
+
+
+def test_source_explicit_station_name_overrides_geocoded_place():
+    src = OpenMeteoSource(
+        zip_code="10115", country="DE", station="berlin-office",
+        transport=fixture_transport("open_meteo_archive.json"),
+        geocode_transport=fixture_transport("zippopotam_de_10115.json"),
+    )
+    assert src.station == "berlin-office"
+    assert src.place_name == "Berlin Mitte"  # still recorded, just not used as station id
+
+
+def test_source_rejects_both_latlon_and_zip():
+    with pytest.raises(ValueError, match="not both"):
+        OpenMeteoSource(52.52, 13.41, zip_code="90210", country="US")
+
+
+def test_source_rejects_neither_latlon_nor_zip():
+    with pytest.raises(ValueError, match="give either"):
+        OpenMeteoSource()
+
+
+def test_source_rejects_partial_latlon():
+    with pytest.raises(ValueError, match="both be given"):
+        OpenMeteoSource(latitude=52.52)
+
+
+def test_source_rejects_partial_zip():
+    with pytest.raises(ValueError, match="both be given"):
+        OpenMeteoSource(zip_code="90210")
+
+
+def test_source_registered_creatable_via_registry_with_zip():
+    from weather_forecast.registry import DATA_SOURCES
+
+    src = DATA_SOURCES.create(
+        "open_meteo", zip_code="90210", country="US",
+        geocode_transport=fixture_transport("zippopotam_us_90210.json"),
+        transport=fixture_transport("open_meteo_archive.json"),
+    )
+    assert isinstance(src, OpenMeteoSource)
+    assert src.place_name == "Beverly Hills"
