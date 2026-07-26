@@ -166,3 +166,30 @@ connector), `climatology.py`. 40 tests green.
    beats persistence's degenerate CRPS. σ grows with lead, as it must.
 
 ---
+
+## 2026-07-26 — M6: Hybrid physics model (NeuralGCM at toy scale, torch-free)
+
+**What exists now:** `models/hybrid.py` (`hybrid_physics`). 80 tests green.
+
+**Design:** per-(hour, cell) climatology separates the diurnal cycle; the
+physics core steps the anomaly with effective global (u, v, κ) estimated from
+the training tendency budget by least squares (test verifies they land near
+the generator's true mean wind); ensembles from smooth perturbed initial
+conditions with an unperturbed control member.
+
+**The important lesson (first attempt failed and was redesigned):** the
+learned correction was initially a translation-invariant 3×3-stencil ridge
+mapping the stepped state to the one-step residual. It won at short leads but
+*lost to the pure physics core beyond ~6h* — the stencil can only express
+position-independent corrections, so what it actually fit was stochastic
+forcing noise, which compounds over an autoregressive rollout. The systematic
+error of the core is *spatially varying advection* (the generator's wind
+field varies ±30% across the domain; the core's u, v are global scalars).
+Redesigned correction: **per-cell wind deltas** Δu(y,x), Δv(y,x), a
+vectorized 2×2 ridge solve per cell against the one-step residual, applied as
+an extra advection term inside the rollout. Physics-motivated correction of
+exactly what the core can't represent → beats pure physics at *every* lead.
+General principle recorded: correct a physics core in *parameter space*, not
+in raw state space, unless you have position-aware capacity and lots of data.
+
+---
