@@ -1,0 +1,36 @@
+# Example experiment: statistical vs baseline models on synthetic station data.
+# Run with:  weather-forecast run examples/experiment.toml
+
+[source]
+name = "synthetic"
+[source.params]
+mode = "station"
+n_stations = 5
+seed = 42
+
+[data]
+start = "2023-01-01"
+end = "2023-06-30"
+
+[task]
+target = "t2m"
+lead_hours = [1, 3, 6, 12, 24]
+freq = "1h"
+
+[split]
+train = 0.7
+val = 0.1
+init_every = "6h"
+
+metrics = ["rmse", "mae", "bias", "acc", "crps"]
+
+[[models]]
+name = "persistence"
+
+[[models]]
+name = "climatology"
+
+[[models]]
+name = "ridge_ar"
+[models.params]
+alpha = 1.0

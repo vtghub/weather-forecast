@@ -7,8 +7,10 @@ correction applied inside the autoregressive rollout. The correction is a
 per-cell ridge fit of wind-parameter deltas (Δu(y,x), Δv(y,x)) against the
 one-step residual: it learns exactly the structure the global-parameter core
 cannot represent (spatially varying advection), which is what makes it help
-at every lead instead of compounding noise. Ensembles come from perturbed
-initial conditions.
+at every lead instead of compounding noise. Ensembles combine perturbed
+initial conditions with stochastic physics: every rollout step injects smooth
+noise scaled to the fitted one-step residual, so spread keeps growing with
+lead time instead of diffusing away (member 0 stays the unperturbed control).
 
 The model works on anomalies from a per-(hour, cell) climatology, mirroring
 how the synthetic generator composes its field (base + diurnal + PDE anomaly).
@@ -57,6 +59,7 @@ class HybridPhysicsModel(Model):
         self.kappa_: float | None = None
         self.du_: np.ndarray | None = None  # per-cell wind corrections (ny, nx)
         self.dv_: np.ndarray | None = None
+        self.residual_std_: float = 0.0
         self.hour_clim_: np.ndarray | None = None  # (24, ny, nx)
         self.dx_: float = 1.0
         self.dt_: float = 1.0
@@ -110,6 +113,10 @@ class HybridPhysicsModel(Model):
             det = a11 * a22 - a12 * a12
             self.du_ = (a22 * b1 - a12 * b2) / det
             self.dv_ = (a11 * b2 - a12 * b1) / det
+
+        # one-step residual scale after correction -> stochastic-physics amplitude
+        final = np.stack([self._step(f) for f in now])
+        self.residual_std_ = float((nxt - final).std())
         return self
 
     # --------------------------------------------------------------- predict
@@ -127,11 +134,12 @@ class HybridPhysicsModel(Model):
             stepped = stepped + self.dt_ * (-self.du_ * gx - self.dv_ * gy)
         return stepped
 
-    def _smooth_noise(self, rng: np.random.Generator, shape: tuple[int, ...]) -> np.ndarray:
+    def _smooth_noise(self, rng: np.random.Generator, shape: tuple[int, ...],
+                      amplitude: float) -> np.ndarray:
         noise = rng.normal(0, 1.0, size=shape)
         for _ in range(4):  # a few diffusion sweeps -> spatially smooth perturbations
             noise = noise + 0.5 * laplacian(noise, 1.0)
-        return self.perturbation * noise / (noise.std() + 1e-12)
+        return amplitude * noise / (noise.std() + 1e-12)
 
     def predict(self, history: xr.Dataset, init_times: pd.DatetimeIndex) -> Forecast:
         if self.hour_clim_ is None:
@@ -151,15 +159,27 @@ class HybridPhysicsModel(Model):
         rng = np.random.default_rng(self.seed)
         state = np.repeat(anom0[:, None, :, :], n_mem, axis=1)  # (init, member, ny, nx)
         if ensemble:
-            state = state + self._smooth_noise(rng, state.shape)
+            state = state + self._smooth_noise(rng, state.shape, self.perturbation)
             state[:, 0] = anom0  # keep the control member unperturbed
 
         lead_steps = {self.task.steps(lt): j for j, lt in enumerate(self.task.lead_times)}
         n_steps = max(lead_steps)
         out = np.empty(state.shape[:2] + (len(self.task.lead_times),) + state.shape[2:])
         step_h = self.dt_
+        # Stochastic physics as an AR(1)-in-time smooth forcing (decorrelation
+        # ~1 day, like real forcing errors): temporally coherent kicks make
+        # ensemble spread grow with lead time; white-in-time kicks would be
+        # dissipated by diffusion as fast as they are injected.
+        rho = float(np.exp(-step_h / 24.0))
+        forcing = np.zeros_like(state)
         for step in range(1, n_steps + 1):
             state = self._step(state)
+            if ensemble and self.residual_std_ > 0:
+                innovation = self._smooth_noise(rng, state.shape, 1.0)
+                forcing = rho * forcing + np.sqrt(1 - rho**2) * innovation
+                kick = self.residual_std_ * forcing
+                kick[:, 0] = 0.0  # control member stays deterministic
+                state = state + kick
             if step in lead_steps:
                 j = lead_steps[step]
                 valid_hours = ((init_hours + step * step_h) % 24).astype(int)

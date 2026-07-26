@@ -1,0 +1,160 @@
+"""Command-line interface.
+
+Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+import weather_forecast
+from weather_forecast.compat import has_torch
+from weather_forecast.config import ExperimentConfig, PluginSpec, SplitConfig
+from weather_forecast.registry import DATA_SOURCES, METRICS, MODELS
+
+
+def _cmd_list_plugins(_args) -> int:
+    for title, registry in (
+        ("data sources", DATA_SOURCES),
+        ("models", MODELS),
+        ("metrics", METRICS),
+    ):
+        print(f"{title}:")
+        for name in registry.available():
+            print(f"  - {name}")
+    if not has_torch():
+        print('\n(deep-learning models hidden: pip install "weather-forecast[deep]")')
+    return 0
+
+
+def _cmd_generate(args) -> int:
+    source = DATA_SOURCES.create("synthetic", mode=args.mode, seed=args.seed)
+    ds = source.load(args.start, args.end, freq=args.freq)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    frame = ds.to_dataframe().reset_index()
+    frame.to_csv(out, index=False)
+    print(f"wrote {len(frame)} rows ({args.mode} mode) to {out}")
+    return 0
+
+
+def _cmd_run(args) -> int:
+    from weather_forecast.pipeline import Experiment
+
+    config = ExperimentConfig.from_file(args.config)
+    if args.output:
+        config.output_dir = Path(args.output)
+    report = Experiment(config).run()
+    print(report.summary())
+    _print_skill(report)
+    return 0
+
+
+def _print_skill(report, reference: str = "climatology") -> None:
+    frame = report.to_frame()
+    if "rmse" in frame["metric"].values and reference in frame["model"].values:
+        print(f"== skill (1 - rmse/rmse[{reference}]; positive = better) ==")
+        print(report.skill("rmse", reference=reference).to_string(
+            float_format=lambda v: f"{v:8.3f}"))
+        print()
+
+
+def _demo_config(kind: str, seed: int, output_dir: str | None) -> ExperimentConfig:
+    if kind == "station":
+        models = [
+            PluginSpec("persistence"),
+            PluginSpec("climatology"),
+            PluginSpec("ridge_ar"),
+        ]
+        if has_torch():
+            models.append(PluginSpec("mlp"))
+        source = PluginSpec("synthetic", {"mode": "station", "n_stations": 5, "seed": seed})
+        start, end = "2023-01-01", "2023-06-30"
+    else:
+        models = [
+            PluginSpec("persistence"),
+            PluginSpec("climatology"),
+            PluginSpec("hybrid_physics", {"output": "ensemble", "n_members": 8}),
+        ]
+        if has_torch():
+            models.append(PluginSpec("grid_pinn"))
+        source = PluginSpec("synthetic", {"mode": "grid", "seed": seed})
+        start, end = "2023-03-01", "2023-04-30"
+    raw = {
+        "source": {"name": source.name, "params": source.params},
+        "data": {"start": start, "end": end},
+        "task": {"target": "t2m", "lead_hours": [1, 3, 6, 12, 24]},
+        "split": {"train": 0.7, "val": 0.1, "init_every": "6h"},
+        "models": [{"name": m.name, "params": m.params} for m in models],
+        "metrics": ["rmse", "mae", "bias", "acc", "crps", "spread_skill"],
+    }
+    config = ExperimentConfig.from_dict(raw)
+    if output_dir:
+        config.output_dir = Path(output_dir) / kind
+    return config
+
+
+def _cmd_demo(args) -> int:
+    from weather_forecast.pipeline import Experiment
+
+    kinds = ["station", "grid"] if args.kind == "both" else [args.kind]
+    for kind in kinds:
+        print(f"\n########## {kind} demo (synthetic data, seed={args.seed}) ##########\n")
+        config = _demo_config(kind, args.seed, args.output)
+        report = Experiment(config).run()
+        print(report.summary())
+        _print_skill(report)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="weather-forecast",
+        description="Modular, plug-and-play weather forecasting framework.",
+    )
+    parser.add_argument("--version", action="version", version=weather_forecast.__version__)
+    parser.add_argument("-v", "--verbose", action="store_true", help="info-level logging")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list-plugins", help="show registered sources, models, metrics")
+
+    p_gen = sub.add_parser("generate", help="write synthetic data to CSV")
+    p_gen.add_argument("--mode", choices=["station", "grid"], default="station")
+    p_gen.add_argument("--start", default="2023-01-01")
+    p_gen.add_argument("--end", default="2023-03-31")
+    p_gen.add_argument("--freq", default="1h")
+    p_gen.add_argument("--seed", type=int, default=0)
+    p_gen.add_argument("--out", default="synthetic.csv")
+
+    p_run = sub.add_parser("run", help="run an experiment from a TOML/JSON config")
+    p_run.add_argument("config")
+    p_run.add_argument("--output", help="directory for evaluation.csv")
+
+    p_demo = sub.add_parser("demo", help="self-contained comparison on synthetic data")
+    p_demo.add_argument("--kind", choices=["station", "grid", "both"], default="both")
+    p_demo.add_argument("--seed", type=int, default=42)
+    p_demo.add_argument("--output", help="directory for evaluation CSVs")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+    handlers = {
+        "list-plugins": _cmd_list_plugins,
+        "generate": _cmd_generate,
+        "run": _cmd_run,
+        "demo": _cmd_demo,
+    }
+    return handlers[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

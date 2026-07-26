@@ -193,3 +193,41 @@ General principle recorded: correct a physics core in *parameter space*, not
 in raw state space, unless you have position-aware capacity and lots of data.
 
 ---
+
+## 2026-07-26 — M7: Orchestrator, CLI, demo (+ ensemble stochastic physics)
+
+**What exists now:** `config.py` (TOML/JSON → dataclasses), `pipeline/
+orchestrator.py` (`Experiment.run()`), `cli.py` (`list-plugins | generate |
+run | demo`), `examples/quickstart.py`, `examples/experiment.toml`. 87 tests
+green; `weather-forecast demo` runs both a station and a grid comparison.
+
+**Decisions:**
+
+1. **Configs are TOML (stdlib `tomllib`) or JSON**, parsed into dataclasses;
+   models/sources are `PluginSpec {name, params}` resolved through the
+   registries — a config file can reference third-party plugins with zero
+   framework changes.
+2. **Protocol in the orchestrator:** fit on train only; forecast from init
+   times inside test; evaluate against test; ACC/skill climatology fit on
+   train. Models receive full history at predict time (contract says they
+   only look backward).
+3. **`evaluate` CLI subcommand deferred**: it needs a serialized-Forecast
+   file format (and an xarray IO engine dependency) — out of scope for now;
+   `EvaluationReport.save` CSV covers persistence of results.
+4. **Ensemble spread fix:** demo revealed hybrid ensemble spread *collapsing*
+   with lead (IC perturbations diffuse away; spread/skill 0.002 at +24h).
+   First fix (white-in-time per-step kicks scaled by the fitted one-step
+   residual) didn't work — diffusion dissipates white noise as fast as it's
+   injected, spread stayed flat. Correct fix: **AR(1)-in-time smooth forcing**
+   (decorrelation ~1 day, mirroring how forcing errors actually behave);
+   temporally coherent kicks accumulate and spread now grows with lead.
+   Still underdispersive at +24h (~0.07 spread/skill) since true long-lead
+   error is dominated by unpredictable large-scale forcing — recorded as a
+   known limitation, not hidden.
+5. **Demo results are physically sensible** (worth remembering as sanity
+   anchors): station ridge skill ≈ 0.75–0.91 vs climatology; grid persistence
+   catastrophic at 6–12h but *recovers at +24h* (same hour of day → diurnal
+   cycle cancels); climatology's ACC is NaN by construction (its anomalies
+   are identically zero).
+
+---

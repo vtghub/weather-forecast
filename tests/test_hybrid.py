@@ -48,8 +48,13 @@ def test_deterministic_and_ensemble_output_shapes(grid_setting):
     np.testing.assert_allclose(
         fce.data["t2m"].isel(member=0).values, fc.data["t2m"].values, atol=1e-10
     )
-    # perturbed members actually differ
-    assert float(fce.spread().mean()) > 0
+    # perturbed members actually differ, and stochastic physics keeps spread
+    # growing with lead instead of diffusing away
+    spread_by_lead = fce.spread().mean(["init_time", "y", "x"])
+    assert float(spread_by_lead.isel(lead_time=0)) > 0
+    assert float(spread_by_lead.isel(lead_time=-1)) > 2 * float(
+        spread_by_lead.isel(lead_time=0)
+    )
 
 
 def test_hybrid_beats_persistence_on_grid(grid_setting):
