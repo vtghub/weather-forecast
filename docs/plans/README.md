@@ -16,3 +16,5 @@ not rewrite them after the fact; divergences belong in `MEMORY.md`.
 | *(no plan doc)* | M10: serialization + `evaluate` CLI — direct continuation of the M9 roadmap | MEMORY.md M10 |
 | [2026-07-26-diagrams-and-branching.md](2026-07-26-diagrams-and-branching.md) | M11: diagrams, brief, branch model | MEMORY.md M11 |
 | [2026-07-26-daily-usage-ui.md](2026-07-26-daily-usage-ui.md) | M12: plan archive, repo description, web UI | MEMORY.md M12 |
+| *(no plan doc)* | M13: zip/country geocoding for Open-Meteo — direct continuation, same shape as M10 | MEMORY.md M13 |
+| [2026-07-26-hosting-deployment.md](2026-07-26-hosting-deployment.md) | M14: free-hosting platform research + Hugging Face Spaces deployment | MEMORY.md M14 |

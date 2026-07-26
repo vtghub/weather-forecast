@@ -209,6 +209,19 @@ my_plugin = "my_package.models"
 | [docs/RESEARCH.md](docs/RESEARCH.md) | the 2023–2026 literature review grounding the design |
 | [docs/plans/](docs/plans/README.md) | archived, approved planning documents — one per milestone/cycle |
 | [MEMORY.md](MEMORY.md) | append-only decision & lesson log, one entry per milestone |
+| [deploy/huggingface/DEPLOYING.md](deploy/huggingface/DEPLOYING.md) | hosting the dashboard for free on Hugging Face Spaces |
+
+## Hosting the dashboard publicly
+
+`weather-forecast serve` is a persistent process doing real per-request CPU
+work (torch/LightGBM models can take tens of seconds), so it needs a real
+host, not static hosting or a serverless function. **GitHub Pages** and
+**Supabase** can't run it at all (static-only, and Deno-only compute,
+respectively); **Vercel**'s free tier is serverless-only with a 10-second
+cap that the heavier models would exceed. **Hugging Face Spaces**' free
+"CPU Basic" tier is a real always-on Docker container with no such limit —
+see [deploy/huggingface/DEPLOYING.md](deploy/huggingface/DEPLOYING.md) for
+a ready-to-use `Dockerfile` and step-by-step setup.
 
 ## Development
 

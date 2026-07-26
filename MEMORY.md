@@ -466,3 +466,68 @@ training — a model-free "what's the weather here" check); dashboard's
    "should work, unverified here," not claimed as tested.
 
 ---
+
+## 2026-07-26 — M14: Hugging Face Spaces deployment (free public hosting)
+
+**Prompted by a user question:** "Can we host on free public spaces like
+GitHub, Vercel, Supabase?" Researched current (2026) free-tier specifics
+for GitHub Pages, Vercel, Supabase, Hugging Face Spaces, Render, Fly.io,
+Railway, PythonAnywhere before answering — see the comparison table this
+produced in-conversation; not duplicated here in full, but the verdict:
+
+- **GitHub Pages**: static-only, no server-side Python at all — can't run
+  `/api/run`. (Could serve periodically-refreshed static snapshots via a
+  scheduled Action, which is a different architecture than the live
+  dashboard.)
+- **Vercel**: Python only as serverless Functions, no persistent process;
+  Hobby tier's 10-second execution cap and function-size limits make the
+  torch/LightGBM models a bad fit; would need `ui/server.py`'s routes
+  rewritten as individual `api/*.py` functions even for the lightweight
+  models alone.
+- **Supabase**: free compute is Deno/TypeScript Edge Functions — not a
+  Python host at all. DB/Auth/Storage backend a separately-hosted Python
+  app could use, not a place to run this app's compute.
+- **Hugging Face Spaces**: the actual fit. Free "CPU Basic" is a real,
+  always-listening Docker container (2 vCPU / 16GB RAM), no per-request
+  timeout, torch/lightgbm install without issue. Chosen over Render (free
+  tier only 512MB RAM / 0.1 CPU — tight-to-insufficient with torch loaded)
+  and Fly.io/Railway (both dropped meaningful free tiers by 2026).
+
+**What exists now:** `deploy/huggingface/` — `Dockerfile` (thin: installs
+`weather-forecast[deep,boosting]` straight from GitHub via `pip install
+"pkg[extras] @ git+https://..."`, then runs `weather-forecast serve --host
+0.0.0.0 --port 7860 --no-browser`), `README.md` (the Space's own
+HF-frontmatter README — deliberately a *different* file from the framework's
+root README, to avoid metadata/purpose collision if this repo is ever pushed
+directly as a Space), `DEPLOYING.md` (the actual how-to, plus the
+comparison rationale above).
+
+**Decisions:**
+
+1. **Thin wrapper over vendored source.** The Dockerfile `pip install`s from
+   GitHub rather than `COPY`ing this repo's source in, so the Space and the
+   framework repo version independently — no need to keep a full copy of
+   this repo's history inside a separate Space git remote.
+2. **Caught in review, not by a live build (network-limited here): the
+   `python:3.11-slim` base image lacks `git`**, which pip's `git+https://`
+   installer shells out to — added an `apt-get install git` layer before
+   the pip install. Would have been a silent build failure on HF otherwise.
+3. **Verification was necessarily partial.** This sandbox blocks Docker
+   Hub's registry CDN (`production.cloudfront.docker.com` → 403, the same
+   restrictive-proxy pattern as every other external host touched this
+   session: Open-Meteo, Zippopotam, Hugging Face itself), so no full
+   container build was possible here. What *was* verified offline: the
+   exact `pip` requirement string (`"weather-forecast[deep,boosting] @
+   git+https://..."`) parses correctly via `packaging.requirements.Requirement`
+   (confirms valid PEP 508 syntax pip will accept); the Dockerfile was
+   manually reviewed line by line; `--host 0.0.0.0`/`--no-browser` were
+   already exercised extensively in M12/M13's browser testing. Documented
+   plainly in `DEPLOYING.md` that this is untested end-to-end — a real
+   deploy is the only way to close that gap.
+4. **`main` is currently behind the feature branch.** As of this milestone,
+   `main`/`develop` hold M1–M12 (dashboard, no zip/country geocoding); M13
+   is still on `claude/weather-forecasting-system-pltmjj`, unmerged (no
+   merge was requested this round). Flagged explicitly in `DEPLOYING.md` so
+   a deploy from `@main` isn't mistaken for including the zip-lookup UI.
+
+---
