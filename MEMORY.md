@@ -136,3 +136,33 @@ connector), `climatology.py`. 40 tests green.
    loosening the assertion.
 
 ---
+
+## 2026-07-26 — M5: Baselines & ridge autoregression
+
+**What exists now:** `models/base.py` (Model ABC + forecast-shell helpers),
+`models/baselines.py` (persistence, climatology), `models/linear.py`
+(RidgeAR). 74 tests green, including the first end-to-end skill comparison.
+
+**Decisions:**
+
+1. **`predict(history, init_times)` as the universal inference contract**:
+   history contains data up to each init; models only look backward. This one
+   signature covers persistence (reads the init-time obs), feature models
+   (build lags from history) and later autoregressive grid rollouts.
+2. **Feature pipeline refactor:** `build_features` (X only, usable at predict
+   time) split out of `make_supervised` (X, y for training) so inference
+   never constructs targets. RidgeAR raises a clear "spin-up" error if
+   history is too short for its lags.
+3. **RidgeAR is scipy/sklearn-free:** standardized features + unpenalized
+   intercept + normal-equations solve. Gaussian output; per-lead residual σ
+   estimated on a chronological 25% tail of training (fit on head, measure on
+   tail, then refit coefficients on everything) — training-row residuals
+   would understate σ.
+4. **ClimatologyModel defaults to gaussian output** (deterministic mean/std
+   from the fitted bins) with an ensemble option (Gaussian draws) to exercise
+   ensemble metrics end to end.
+5. **Verified skill ordering on synthetic data:** ridge < persistence and
+   ridge < climatology (RMSE) at every lead ≥ 6h, and ridge's gaussian CRPS
+   beats persistence's degenerate CRPS. σ grows with lead, as it must.
+
+---
