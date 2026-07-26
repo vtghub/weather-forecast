@@ -106,3 +106,33 @@ connector), `climatology.py`. 40 tests green.
    never runs off the end of the data.
 
 ---
+
+## 2026-07-26 — M4: Metrics & evaluator
+
+**What exists now:** `metrics/deterministic.py` (rmse, mae, bias, acc),
+`metrics/probabilistic.py` (crps, spread_skill), `evaluation/evaluator.py`
+(`Evaluator` → `EvaluationReport` with tables, skill scores, CSV export).
+65 tests green.
+
+**Decisions:**
+
+1. **`crps` is one metric that dispatches on forecast kind** — Hersbach
+   estimator for ensembles, closed form for gaussian, 2×mean-pinball for
+   quantile output, plain absolute error for deterministic. Every model gets
+   a comparable probabilistic score instead of per-kind metric names.
+2. **All metrics reduce to one value per `lead_time`** (mean over init times
+   and space, NaN-safe) — WB2's reporting convention; the report reshapes
+   from there (model × lead tables, skill vs any reference model).
+3. **ACC refuses to run without a climatology** rather than silently
+   correlating raw values — the seasonal cycle would flatter calendar-aware
+   models. Climatology is fit on *training* data and passed in.
+4. **Hand-computed references in tests:** CRPS(N(0,1), y=0) = (√2−1)/√π;
+   two-member ensemble {0,2} vs y=1 → 0.5; quantile-CRPS of 99 Gaussian
+   quantiles matches the closed form to 0.02; erf vs `math.erf` at atol 1e-15;
+   `norm_ppf` round-trips through `norm_cdf` at 1e-12.
+5. **Lesson: spread–skill needs samples.** With 2 init times × 2 stations the
+   per-lead RMSE estimate is so noisy the "reliable ensemble ⇒ ratio ≈ 1"
+   test failed spuriously; fixed by evaluating over ~60 init times, not by
+   loosening the assertion.
+
+---

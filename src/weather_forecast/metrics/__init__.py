@@ -1,4 +1,7 @@
 """Evaluation metrics. Importing this package registers the built-in metrics."""
 
-# Populated in the metrics milestone; kept importable from day one so
-# weather_forecast.load_builtin_plugins() always works.
+from weather_forecast.metrics import deterministic, probabilistic  # noqa: F401
+from weather_forecast.metrics.deterministic import acc, bias, mae, rmse
+from weather_forecast.metrics.probabilistic import crps, spread_skill
+
+__all__ = ["acc", "bias", "crps", "mae", "rmse", "spread_skill"]
