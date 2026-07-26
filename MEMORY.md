@@ -80,3 +80,29 @@ connector), `climatology.py`. 40 tests green.
    size-1 (but 1-D) arrays — use `.item()`.
 
 ---
+
+## 2026-07-26 — M3: Feature pipeline & chronological splits
+
+**What exists now:** `features/pipeline.py` (`FeatureConfig`, `make_supervised`),
+`features/splits.py` (`TimeSplit`). 49 tests green.
+
+**Decisions:**
+
+1. **Leakage rules enforced by construction and by test.** Every feature at
+   issue time `t` uses data `<= t` (lags shift backward, rolling windows end
+   at `t`); the target is the value at `t + lead`. The leakage test tampers
+   with all data after a cutoff and asserts feature rows at/before the cutoff
+   are bit-identical.
+2. **X is a `(time, station)`-indexed DataFrame; y a Series** — tabular data
+   exists only in this transient form for statistical models; grid models
+   never come through here.
+3. **Per-lead-time supervised sets** (`lead_steps` argument) rather than one
+   multi-output set: matches the per-lead model fitting the ridge/boosting
+   models use, and keeps the target definition unambiguous.
+4. **Avoided `DataFrame.stack()`** (API churn across pandas 2→3): manual
+   row-major reshape with a `MultiIndex.from_product`.
+5. `TimeSplit.init_times` picks forecast issue times spaced `every` apart and
+   guarantees every lead still verifies inside the test period — evaluation
+   never runs off the end of the data.
+
+---
