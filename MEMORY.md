@@ -407,3 +407,62 @@ Suggested topics: `weather-forecasting`, `machine-learning`,
 `physics-informed-ml`, `python`, `xarray`, `pytorch`, `forecasting`.
 
 ---
+
+## 2026-07-26 — M13: Zip/country geocoding for Open-Meteo
+
+**Prompted by a user question:** "does it cover the entire Earth? Can I
+search weather forecast for a given zip code in a given country?" — answer
+at the time was no: `OpenMeteoSource` only took raw lat/lon, no geocoding
+step existed anywhere. This milestone closes that gap.
+
+**What exists now:** `geocoding.py` (`Geocoder`, `build_url`, `parse_response`,
+`GeocodeResult`, `GeocodeError`); `OpenMeteoSource` accepts `(zip_code,
+country)` as an alternative to `(latitude, longitude)`; CLI `geocode` (resolve
+only) and `lookup` (fetch real Open-Meteo data by zip or lat/lon, no model
+training — a model-free "what's the weather here" check); dashboard's
+`open_meteo` source option now has zip/country/endpoint fields. 145 tests
+(122 → 145: 12 geocoding + 8 OpenMeteoSource + 5 CLI), ruff clean.
+
+**Decisions:**
+
+1. **Zippopotam.us over Open-Meteo's own geocoding API.** Open-Meteo's
+   geocoding endpoint is name/city based; Zippopotam.us
+   (`api.zippopotam.us/{country}/{zip}`) is purpose-built for exactly
+   "postal code + ISO country code → coordinates," free, keyless — same
+   no-API-key convention as the weather connector itself. Verified both are
+   blocked by this sandbox's proxy (403 CONNECT), same as open-meteo.com
+   originally; built the same way regardless — pure `build_url`/
+   `parse_response` functions, injectable transport, fixture-tested, never
+   the live network in tests.
+2. **Geocoding lives at the `OpenMeteoSource` boundary, not as a separate
+   registered data source.** `__init__` accepts either coordinate pair or
+   zip+country (mutually exclusive, validated), resolves once at
+   construction via `Geocoder`, and everything downstream — `load()`, the
+   registry, configs, the dashboard — only ever sees `self.latitude`/
+   `self.longitude`. No special-casing needed anywhere else in the pipeline;
+   `DATA_SOURCES.create("open_meteo", zip_code=..., country=...)` just works
+   because the registry always passes config params through as kwargs.
+3. **`lookup` is deliberately model-free.** The framework's `Experiment`
+   pipeline is a backtesting tool (chronological train/val/test split,
+   fit-then-score) — not naturally suited to "just show me next week's
+   forecast." Added a separate, simple CLI path: geocode (if needed) →
+   `OpenMeteoSource.load()` → print/save the raw table. `geocode` alone
+   (coordinates only, no data fetch) is the fastest sanity check.
+4. **Dashboard: reused the existing `open_meteo` registry entry** (previously
+   deliberately excluded from the source dropdown as "not useful in a local
+   demo" — see M12) rather than adding a parallel lookup UI. Selecting it
+   swaps the synthetic mode/seed/stations fields for zip/country/endpoint via
+   the same `updateSourceFields()` toggle used for the `file` source; the
+   payload flows through the unchanged `/api/run` → `Experiment.build()`
+   path. Verified in a real browser (Playwright): field toggling is correct,
+   and a run attempt against the blocked network surfaces as a clean
+   `Error: <urlopen error ...>` in the status box rather than crashing
+   anything — the existing `RunError` wrapping in `ui/runner.py` (added in
+   M12) covers this without any changes.
+5. **Honest scope, restated in the README:** Open-Meteo covers the globe and
+   this closes the zip-code gap, but there is still no region/country-wide
+   search — one point at a time — and neither API has actually been
+   exercised against the live network from this sandbox. Documented as
+   "should work, unverified here," not claimed as tested.
+
+---

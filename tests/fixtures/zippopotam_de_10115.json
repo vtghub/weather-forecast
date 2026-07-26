@@ -1,0 +1,14 @@
+{
+  "post code": "10115",
+  "country": "Germany",
+  "country abbreviation": "DE",
+  "places": [
+    {
+      "place name": "Berlin Mitte",
+      "longitude": "13.3833",
+      "latitude": "52.5333",
+      "state": "Berlin",
+      "state abbreviation": "BE"
+    }
+  ]
+}
