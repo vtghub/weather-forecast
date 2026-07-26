@@ -20,13 +20,15 @@ packages register plugins there without touching this repo.
 ```mermaid
 graph TB
     subgraph interface["Interface layer"]
-        CLI["cli.py<br/>list-plugins | generate | run | demo | evaluate"]
+        CLI["cli.py<br/>list-plugins | generate | run | demo | evaluate | serve"]
         CFG["config.py<br/>ExperimentConfig (TOML/JSON)"]
         QS["examples/quickstart.py<br/>(library API)"]
+        UI["ui/server.py<br/>stdlib http.server dashboard<br/>GET / · /api/plugins · POST /api/run"]
     end
 
     subgraph orchestration["Orchestration"]
-        EXP["pipeline/orchestrator.py<br/>Experiment.run()"]
+        EXP["pipeline/orchestrator.py<br/>Experiment.build() / .run()"]
+        RUNNER["ui/runner.py<br/>request → Experiment.build() → chart JSON"]
     end
 
     subgraph registries["Plugin registries (registry.py)"]
@@ -66,6 +68,7 @@ graph TB
     end
 
     CLI --> CFG --> EXP
+    CLI --> UI --> RUNNER --> EXP
     QS --> registries
     EXP --> DSR & MR & MTR
     DSR --> SYN & OM & FILE
@@ -97,6 +100,11 @@ Key structural facts the diagram encodes:
   (penalizes violating it) — same discretization everywhere.
 - **Extras degrade cleanly**: dashed components exist only when their extra
   is installed; the registries simply don't list them otherwise.
+- **The dashboard is a thin view, not a parallel implementation**:
+  `ui/runner.py` builds an `ExperimentConfig` from the request body and
+  calls the same `Experiment.build()` the CLI's `run`/`demo` commands call;
+  the only UI-specific code is picking one plottable series (a station, or
+  the domain mean for grid data) and JSON-safety (NaN → `null`).
 
 ---
 
@@ -140,14 +148,22 @@ mindmap
       Skill scores vs reference
     Workflow
       TOML JSON experiment configs
-      CLI generate run demo evaluate
+      CLI generate run demo evaluate serve
       Forecast files .nc .pkl
       Plugin authoring via entry points
+    Daily-usage UI
+      weather-forecast serve
+      Local browser dashboard
+      Station or grid presets
+      Interactive station and issue-time picker
+      Metric tables and skill scores
+      Inline SVG forecast chart with spread band
+      Zero extra dependency stdlib only
     Guarantees
       Offline-first no network in tests
       Leakage-safe features
       Core install numpy pandas xarray only
-      109 tests CI core+deep
+      122 tests CI core+deep
 ```
 
 ---
@@ -210,3 +226,33 @@ sequenceDiagram
     EV-->>CLI: EvaluationReport
     CLI-->>U: tables (+ evaluation.csv with --output)
 ```
+
+Daily-usage dashboard path (`weather-forecast serve`, browser-driven):
+
+```mermaid
+sequenceDiagram
+    actor U as User (browser)
+    participant SRV as ui/server.py (http.server)
+    participant RUN as ui/runner.py
+    participant EXP as Experiment
+    participant EV as Evaluator
+
+    U->>SRV: weather-forecast serve → GET /
+    SRV-->>U: dashboard_html.py (inline CSS/JS, no CDN)
+    U->>SRV: GET /api/plugins
+    SRV->>RUN: list_plugins()
+    RUN-->>U: sources · models · metrics · extras available
+    U->>SRV: POST /api/run {source, task, split, models, metrics}
+    SRV->>RUN: run_experiment(payload)
+    RUN->>RUN: ExperimentConfig.from_dict(payload)
+    RUN->>EXP: Experiment(config).build()  %% same call the CLI uses
+    EXP-->>RUN: ExperimentRun(dataset, train, test, init_times, climatology, forecasts)
+    RUN->>EV: Evaluator(metrics, climatology).evaluate(forecasts, test)
+    EV-->>RUN: EvaluationReport
+    Note over RUN: reduce to one station (or grid domain mean),<br/>slice history + forecast means/bands at the chosen init_time,<br/>sanitize NaN/Inf → null
+    RUN-->>SRV: JSON {tables, skill, chart}
+    SRV-->>U: 200 application/json
+    Note over U: vanilla-JS renders metric tables +<br/>an inline SVG line chart client-side
+    U->>SRV: (station/init-time dropdown change) → POST /api/run again
+```
+

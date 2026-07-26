@@ -1,7 +1,8 @@
 """Command-line interface.
 
 Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``,
-``evaluate`` (saved forecast files vs. an observations file).
+``evaluate`` (saved forecast files vs. an observations file), ``serve``
+(local web dashboard for day-to-day use).
 """
 
 from __future__ import annotations
@@ -131,6 +132,13 @@ def _demo_config(kind: str, seed: int, output_dir: str | None) -> ExperimentConf
     return config
 
 
+def _cmd_serve(args) -> int:
+    from weather_forecast.ui import run_server
+
+    run_server(host=args.host, port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def _cmd_demo(args) -> int:
     from weather_forecast.pipeline import Experiment
 
@@ -179,6 +187,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--metrics", default="rmse,mae,bias,crps")
     p_eval.add_argument("--output", help="directory for evaluation.csv")
 
+    p_serve = sub.add_parser("serve", help="launch the local web dashboard for daily use")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.add_argument("--no-browser", action="store_true", help="don't auto-open a browser tab")
+
     return parser
 
 
@@ -194,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         "run": _cmd_run,
         "demo": _cmd_demo,
         "evaluate": _cmd_evaluate,
+        "serve": _cmd_serve,
     }
     return handlers[args.command](args)
 

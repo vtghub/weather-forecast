@@ -1,5 +1,10 @@
 # weather-forecast
 
+> A modular, plug-and-play Python framework for weather forecasting — from
+> synthetic and real data through baseline, statistical, physics-informed,
+> and deep-learning models to WeatherBench-2-style probabilistic evaluation,
+> usable from the CLI, the library API, or a local web dashboard.
+
 A modular, plug-and-play weather forecasting framework in Python: pluggable
 data sources → leakage-safe features → interchangeable models (baselines,
 classical statistics, physics-informed, deep learning) → WeatherBench-2-style
@@ -63,6 +68,33 @@ No network needed: the synthetic source generates physically plausible data
 advection–diffusion PDE). The Open-Meteo connector fetches real observations
 when you do have network access.
 
+## Daily usage: the web dashboard
+
+```bash
+weather-forecast serve                 # opens http://127.0.0.1:8765 in a browser
+```
+
+A local, single-user dashboard for the day-to-day loop of "configure a run,
+compare models, look at a forecast" without writing a config file each time:
+
+- **Station or grid presets** fill in a sensible synthetic setup in one click.
+- **Model and metric checklists** are populated live from the plugin
+  registries — whatever `weather-forecast list-plugins` shows is what you can
+  select (deep/boosting models only appear when those extras are installed).
+- **Metric tables and skill scores** render the same `EvaluationReport` the
+  CLI prints, as HTML tables.
+- **An inline SVG chart** shows recent history plus each model's forecast
+  from a chosen issue time, with a shaded uncertainty band for
+  gaussian/ensemble/quantile models — station and issue-time are switchable
+  without re-filling the form.
+
+It needs **no new dependency**: the server is stdlib `http.server`, and the
+page is a single self-contained HTML file with inline CSS/JS and hand-rolled
+SVG charts — no CDN calls, consistent with the framework's offline-first
+guarantee. Under the hood `ui/runner.py` builds the request into the same
+`ExperimentConfig`/`Experiment` the CLI uses, so the dashboard is a thin view
+over the library, not a second implementation.
+
 ## Architecture
 
 ```mermaid
@@ -97,6 +129,7 @@ live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | model | `grid_pinn` *(deep)* | CNN rollout trained with MSE + λ·‖PDE residual‖² (differentiable torch physics ops) |
 | metric | `rmse mae bias acc` | deterministic, per lead time, ACC vs train-fitted climatology |
 | metric | `crps`, `spread_skill` | CRPS dispatches on forecast kind (ensemble/gaussian/quantile/deterministic) |
+| interface | `ui/` (`weather-forecast serve`) | stdlib-only local dashboard; thin view over `Experiment.build()`, no new dependency |
 
 ### The physics thread
 
@@ -136,6 +169,7 @@ my_plugin = "my_package.models"
 | [docs/BRIEF.md](docs/BRIEF.md) | one-page repo orientation |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | architecture, feature, and request-flow diagrams (updated with the code) |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | the 2023–2026 literature review grounding the design |
+| [docs/plans/](docs/plans/README.md) | archived, approved planning documents — one per milestone/cycle |
 | [MEMORY.md](MEMORY.md) | append-only decision & lesson log, one entry per milestone |
 
 ## Development
