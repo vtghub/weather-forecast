@@ -49,6 +49,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(200, list_plugins())
         elif self.path == "/health":
             self._send_json(200, {"status": "ok"})
+        elif self.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
         else:
             self._send_json(404, {"error": f"no such route: {self.path}"})
 
