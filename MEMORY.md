@@ -346,3 +346,64 @@ index, branching note). Branch structure: feature branch →
    merges keep milestone boundaries visible in `git log --graph`.
 
 ---
+
+## 2026-07-26 — M12: Plan archive, repo description, daily-usage web UI
+
+**What exists now:** `docs/plans/` (archive of approved plans, incl.
+backfilled M1–M9 and M11 docs, plus this milestone's own plan, with a
+`README.md` index mapping plans to their MEMORY.md outcomes);
+`src/weather_forecast/ui/` (`weather-forecast serve` — a stdlib-only local
+dashboard); `ARCHITECTURE.md`/`README.md`/`BRIEF.md` updated for the UI.
+122 tests green (109 → 122; 12 new UI tests + 1 CLI arg-parsing test), ruff
+clean.
+
+**Decisions:**
+
+1. **Plan archive is a historical record, not a living doc** — files are
+   named `YYYY-MM-DD-<slug>.md`, committed as work begins, and never
+   rewritten after the fact; divergences from a plan belong in MEMORY.md,
+   which the archive's README explicitly cross-references per plan.
+2. **No GitHub tool for the "About" description field.** Checked the
+   available GitHub MCP tools (`create_or_update_file`,
+   `update_pull_request`, `create_repository`, `fork_repository`,
+   `list_repository_collaborators`, plus the issue/PR/actions/search set) —
+   none expose repository-metadata editing (that's a `PATCH
+   /repos/{owner}/{repo}` call, not present in this toolset), and this
+   session's rules forbid direct API/gh-CLI calls. Landed on: put the
+   one-line summary at the very top of the README (what GitHub uses for
+   social previews and the first thing most readers see), and hand the user
+   exact text to paste into the repo's About settings themselves — flagged
+   as a gap rather than silently skipped or faked.
+3. **Dashboard architecture: reuse over rebuild.** Refactored
+   `Experiment.run()` into `Experiment.build()` (load → split → fit →
+   predict, returns an `ExperimentRun` with the intermediate dataset/train/
+   test/forecasts) + a thin `run()` that evaluates and saves. `ui/runner.py`
+   calls the *same* `build()` the CLI's `run`/`demo` use — the dashboard is
+   a view over the library, not a parallel code path. This was a deliberate
+   refactor rather than duplicating the load/split/fit loop, per the
+   "reuse existing functions" convention already established in this repo.
+4. **Stdlib-only UI, no new extra.** A Flask/FastAPI app would need its own
+   dependency tier; `http.server.ThreadingHTTPServer` plus a single
+   self-contained HTML/CSS/vanilla-JS file (hand-rolled inline SVG line
+   charts, no CDN fetch) needs nothing beyond the core install — the
+   dashboard is now the framework's most accessible interface, working even
+   in a bare `pip install -e .`.
+5. **Chart reduction rule:** station-mode data plots a selectable single
+   station; grid-mode data plots the domain (spatial) mean. Bands are drawn
+   from `Forecast.quantile()` at (0.05, 0.95) for gaussian/ensemble kinds,
+   and at the model's own min/max quantile levels for quantile-kind models
+   (deterministic forecasts get no band) — all via the existing `Forecast`
+   API, no new statistics code.
+6. **JSON-safety is centralized** in one `_clean()` helper (NaN/Inf → `null`,
+   numpy scalars → native) applied once at the response boundary, rather
+   than scattered through the chart/table builders.
+
+**Repo description — action needed from the user** (no tool available to
+set it directly): paste into the repo's *About* settings on GitHub —
+
+> Modular, plug-and-play Python framework for weather forecasting: pluggable data sources, models from statistical baselines to physics-informed and deep learning, WeatherBench-2-style evaluation, CLI + web dashboard.
+
+Suggested topics: `weather-forecasting`, `machine-learning`,
+`physics-informed-ml`, `python`, `xarray`, `pytorch`, `forecasting`.
+
+---

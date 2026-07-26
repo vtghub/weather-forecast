@@ -89,3 +89,12 @@ def test_cli_demo_station(capsys):
     assert "station demo" in out
     assert "ridge_ar" in out
     assert "== skill" in out
+
+
+def test_cli_serve_arg_parsing():
+    from weather_forecast.cli import build_parser
+
+    args = build_parser().parse_args(["serve"])
+    assert (args.host, args.port, args.no_browser) == ("127.0.0.1", 8765, False)
+    args = build_parser().parse_args(["serve", "--host", "0.0.0.0", "--port", "9000", "--no-browser"])
+    assert (args.host, args.port, args.no_browser) == ("0.0.0.0", 9000, True)

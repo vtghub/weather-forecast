@@ -3,14 +3,32 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+
+import pandas as pd
+import xarray as xr
 
 from weather_forecast.climatology import Climatology
 from weather_forecast.config import ExperimentConfig
 from weather_forecast.evaluation import EvaluationReport, Evaluator
 from weather_forecast.features import TimeSplit
 from weather_forecast.registry import DATA_SOURCES, MODELS
+from weather_forecast.types import Forecast
 
 log = logging.getLogger(__name__)
+
+
+@dataclass
+class ExperimentRun:
+    """The intermediate state of a run: everything needed to evaluate, chart,
+    or otherwise inspect a fitted set of models beyond the summary report."""
+
+    dataset: xr.Dataset
+    train: xr.Dataset
+    test: xr.Dataset
+    init_times: pd.DatetimeIndex
+    climatology: Climatology
+    forecasts: dict[str, Forecast]
 
 
 class Experiment:
@@ -26,7 +44,9 @@ class Experiment:
     def __init__(self, config: ExperimentConfig):
         self.config = config
 
-    def run(self) -> EvaluationReport:
+    def build(self) -> ExperimentRun:
+        """Load, split, fit, and predict — the reusable core other callers
+        (the CLI's `run`, the web UI's `/api/run`) both build on."""
         cfg = self.config
         source = DATA_SOURCES.create(cfg.source.name, **cfg.source.params)
         ds = source.load(cfg.start, cfg.end, variables=cfg.variables, freq=cfg.task.freq)
@@ -48,14 +68,22 @@ class Experiment:
             model.fit(train)
             forecasts[label] = model.predict(ds, init_times)
 
-        evaluator = Evaluator(metrics=cfg.metrics, climatology=climatology)
-        report = evaluator.evaluate(forecasts, test)
+        return ExperimentRun(
+            dataset=ds, train=train, test=test, init_times=init_times,
+            climatology=climatology, forecasts=forecasts,
+        )
+
+    def run(self) -> EvaluationReport:
+        cfg = self.config
+        built = self.build()
+        evaluator = Evaluator(metrics=cfg.metrics, climatology=built.climatology)
+        report = evaluator.evaluate(built.forecasts, built.test)
         if cfg.output_dir is not None:
             path = report.save(cfg.output_dir)
             log.info("saved %s", path)
             from weather_forecast.io import default_forecast_suffix, save_forecast
 
             suffix = default_forecast_suffix()
-            for label, forecast in forecasts.items():
+            for label, forecast in built.forecasts.items():
                 save_forecast(forecast, cfg.output_dir / f"forecast_{label}{suffix}")
         return report
