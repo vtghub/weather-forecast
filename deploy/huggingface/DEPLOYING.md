@@ -1,5 +1,16 @@
 # Deploying to Hugging Face Spaces
 
+> **⚠️ Correction, added after this guide was first written:** as of a
+> Hugging Face policy change dated **~July 21, 2026**, **the Docker SDK
+> (and Gradio) now require a paid PRO/Team/Enterprise plan to create** —
+> confirmed via HF's own `hub-docs` repository and multiple corroborating
+> Hugging Face forum threads. Only static-HTML Spaces remain unrestricted-
+> free. Everything below is still accurate *if you're on a plan that allows
+> Docker Spaces*; if you're on a free account, see
+> `../render/DEPLOYING.md` for the current free alternative instead (a
+> smaller build, no torch/LightGBM models, but no cost). See `MEMORY.md`
+> (M15) for the full story and sources.
+
 Why HF Spaces and not GitHub Pages / Vercel / Supabase: the dashboard is a
 persistent Python process doing real CPU work per request (fitting a ridge
 model takes ~1-2s; the deep/boosting models can take tens of seconds), with
