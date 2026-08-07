@@ -3,7 +3,9 @@
 Commands: ``list-plugins``, ``generate``, ``run <config>``, ``demo``,
 ``evaluate`` (saved forecast files vs. an observations file), ``serve``
 (local web dashboard for day-to-day use), ``geocode`` and ``lookup``
-(zip/postal-code-based location and weather lookup via Open-Meteo).
+(zip/postal-code-based location and weather lookup via Open-Meteo), and
+``conditions`` (low-latency current + hourly/daily forecast via
+:mod:`weather_forecast.service`).
 """
 
 from __future__ import annotations
@@ -185,6 +187,44 @@ def _cmd_lookup(args) -> int:
     return 0
 
 
+def _cmd_conditions(args) -> int:
+    from weather_forecast.service import ServiceError, get_location_forecast
+
+    if (args.zip is None) == (args.latitude is None):
+        raise SystemExit("conditions needs either --zip and --country, or --latitude and --longitude")
+    if args.zip is not None and args.country is None:
+        raise SystemExit("--zip requires --country")
+    if args.latitude is not None and args.longitude is None:
+        raise SystemExit("--latitude requires --longitude")
+
+    params = (
+        {"zip_code": args.zip, "country": args.country}
+        if args.zip is not None
+        else {"latitude": args.latitude, "longitude": args.longitude}
+    )
+    try:
+        forecast = get_location_forecast(
+            **params,
+            variables=args.variables.split(","),
+            hours_ahead=args.hours,
+            model=args.model,
+        )
+    except ServiceError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    where = f"{forecast.place_name} " if forecast.place_name else ""
+    tz = f" ({forecast.timezone})" if forecast.timezone else ""
+    print(f"conditions for {where}({forecast.latitude:.4f}, {forecast.longitude:.4f}){tz}\n")
+    print(f"now ({forecast.current.time}):")
+    for name, value in forecast.current.values.items():
+        print(f"  {name}: {value}")
+    print(f"\n{len(forecast.hourly)}h hourly forecast, {len(forecast.daily)} daily summaries:")
+    for day in forecast.daily:
+        print(f"  {day.date}: high={day.high} low={day.low} precip_total={day.precip_total}")
+    return 0
+
+
 def _cmd_serve(args) -> int:
     from weather_forecast.ui import run_server
 
@@ -265,6 +305,18 @@ def build_parser() -> argparse.ArgumentParser:
                           help="comma-separated: t2m,rh2m,wind_speed,precip,pressure")
     p_lookup.add_argument("--out", help="also write the result to this CSV path")
 
+    p_cond = sub.add_parser(
+        "conditions", help="low-latency current + hourly/daily forecast for one location (needs network)"
+    )
+    p_cond.add_argument("--zip", help="zip/postal code, e.g. 90210")
+    p_cond.add_argument("--country", help="2-letter ISO country code, required with --zip")
+    p_cond.add_argument("--latitude", type=float)
+    p_cond.add_argument("--longitude", type=float)
+    p_cond.add_argument("--hours", type=int, default=48, help="how many hours ahead")
+    p_cond.add_argument("--model", help="Open-Meteo model, e.g. ecmwf_ifs025")
+    p_cond.add_argument("--variables", default="t2m,rh2m,wind_speed,precip,pressure",
+                        help="comma-separated: t2m,rh2m,wind_speed,precip,pressure")
+
     return parser
 
 
@@ -283,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         "serve": _cmd_serve,
         "geocode": _cmd_geocode,
         "lookup": _cmd_lookup,
+        "conditions": _cmd_conditions,
     }
     return handlers[args.command](args)
 
