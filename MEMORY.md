@@ -587,3 +587,72 @@ with Render as the current free default and HF as the paid alternative.
    presenting last week's confirmed facts as permanent ones.
 
 ---
+
+## 2026-08-07 — M16: Phase 0 for the "weather platform" build — `service.py`
+
+**Prompted by**: the user's decision to grow this repo into a much bigger
+product — a web dashboard with maps/alerts plus a WhatsApp bot, backed by
+this repo as an installed "engine" dependency (see `docs/plans/` for the
+full plan). That's a separate repo (`weather-platform`, Phase 1). This repo
+only had one real gap blocking it: a backtesting-shaped pipeline
+(`Experiment`: load -> chronological split -> fit -> predict -> evaluate)
+has no low-latency "what's the weather right now at this one location"
+path. Phase 0 closes that gap here, before Phase 1 depends on it.
+
+**What exists now:**
+
+- `src/weather_forecast/service.py` (new): `get_location_forecast(...)`,
+  a plain-dataclass (`HourlyPoint`, `DailySummary`, `LocationForecast`) path
+  that does exactly one `OpenMeteoSource(endpoint="forecast",
+  timezone="auto").load()` call, then pure-pandas nearest-hour ("current")
+  and `groupby(date)` ("daily") derivation — no model fitting, no
+  synthetic fallback. Raises `ServiceError` on any resolution/network/parse
+  failure so a live-conditions caller can show a clean "unavailable"
+  message instead of fabricated numbers. Accepts `zip_code`/`country` or
+  `latitude`/`longitude`, `model` (Open-Meteo's `models=` param), and
+  `transport`/`geocode_transport` pass-through — the same injectable-network
+  seam `OpenMeteoSource` already uses, so Phase 1's entire bot/web test
+  suite can call this with zero real network.
+- `data/open_meteo.py`: `build_url`/`OpenMeteoSource` gained `model` (maps
+  to Open-Meteo's `models=` param — e.g. `ecmwf_ifs025` — the pragmatic way
+  this framework gets "ECMWF" without parsing raw GRIB2) and `timezone`
+  (default unchanged `"UTC"`; `"auto"` makes Open-Meteo return local-time-
+  naive timestamps plus `timezone`/`utc_offset_seconds`, stashed into
+  `ds.attrs`). This fixes a real correctness gap `service.py` depends on:
+  hardcoded UTC would bucket "today"/"tomorrow" wrong for most users
+  relative to their own local day.
+- `cli.py`: new `weather-forecast conditions --zip/--latitude ...
+  [--hours] [--model]` subcommand — a thin manual sanity check over
+  `service.py`, same pattern as the existing `lookup` command.
+- New fixtures (`open_meteo_forecast_local_tz.json`,
+  `open_meteo_forecast_shortrange.json`) and tests: `test_service.py`
+  (timezone bucketing, multi-day daily summaries, zip+country geocoding,
+  `ServiceError` wrapping), extended `test_open_meteo.py`/`test_cli.py`.
+  158 tests total, ruff-clean.
+- Version bumped to `0.2.0` — tagged after merge so `weather-platform`'s
+  dependency pins a fixed ref (`weather-forecast @ git+...@v0.2.0`) rather
+  than tracking a moving `@main`, now that a second repo depends on this
+  one.
+
+**Decisions:**
+
+1. **`service.py` doesn't reuse `Forecast`/`kind`.** Those model backtesting
+   concepts (deterministic/gaussian/quantile/ensemble) that don't apply to
+   "the numbers Open-Meteo returned for these hours." Plain dataclasses
+   instead, matching what a bot/web caller actually needs to format.
+2. **No synthetic fallback in `service.py`, unlike some existing paths.** A
+   live-conditions query that can't reach the network should say so, not
+   silently substitute fabricated numbers a user might act on (e.g. an
+   alert threshold check).
+3. **`+1 day` padding on the fetch window compensates for date-granularity
+   slicing.** `OpenMeteoSource.load()` slices on the exact `start`/`end`
+   date strings passed in (a pre-existing, unchanged behavior), so an
+   `end` date with no padding would clip off nearly the entire final day.
+   Documented inline in `service.py` rather than changed in `open_meteo.py`,
+   since `load()`'s slicing contract is unrelated call sites still depend
+   on.
+4. **The platform repo build (Phase 1) is tracked separately** and depends
+   on the `v0.2.0` tag this milestone produces — see that repo's own
+   `MEMORY.md` once it exists.
+
+---

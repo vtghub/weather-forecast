@@ -94,6 +94,18 @@ source = OpenMeteoSource(zip_code="90210", country="US", endpoint="archive")
 
 or as a config file — see [examples/experiment_zip_code.toml](examples/experiment_zip_code.toml).
 
+For "what's the weather right now" rather than a backtesting-style
+comparison, `weather_forecast.service.get_location_forecast(...)` (also
+exposed as `weather-forecast conditions --zip ... --country ...`) does one
+Open-Meteo forecast fetch and returns current conditions plus an
+hourly/daily breakdown — no model fitting, and it raises `ServiceError`
+rather than fabricating data if the fetch fails:
+
+```bash
+weather-forecast conditions --zip 90210 --country US --hours 48
+weather-forecast conditions --latitude 52.52 --longitude 13.41 --model ecmwf_ifs025
+```
+
 **Coverage, honestly:** Open-Meteo itself serves the whole globe, and this
 geocoding step is the missing piece that makes a zip code usable — but there
 is still no region/country-wide search (one point at a time), and neither
@@ -158,6 +170,7 @@ live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | source | `synthetic` | station mode (cycles + correlated AR(1) noise) and grid mode (integrates 2D advection–diffusion with stochastic forcing) |
 | source | `open_meteo` | free/keyless API; ERA5-backed archive; accepts `(lat, lon)` or `(zip_code, country)`; fixture-tested offline |
 | utility | `geocoding.py` (`weather-forecast geocode`/`lookup`) | zip/postal code + country → coordinates via Zippopotam.us, keyless; `lookup` is a model-free raw-data check |
+| utility | `service.py` (`weather-forecast conditions`) | low-latency single-location current + hourly/daily forecast, no model fitting; raises rather than fabricates on failure |
 | source | `file` | replay saved observations (.csv from `generate`, or .nc) for reproducible experiments |
 | model | `persistence`, `climatology` | the two mandatory WeatherBench baselines |
 | model | `ridge_ar` | closed-form ridge per lead on lag/rolling/calendar features; gaussian output |

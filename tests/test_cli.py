@@ -153,3 +153,53 @@ def test_cli_lookup_requires_zip_xor_latlon():
         main(["lookup", "--zip", "90210"])
     with pytest.raises(SystemExit):
         main(["lookup", "--latitude", "1"])
+
+
+def test_cli_conditions_arg_parsing():
+    from weather_forecast.cli import build_parser
+
+    args = build_parser().parse_args(["conditions", "--zip", "90210", "--country", "US"])
+    assert (args.zip, args.country, args.hours) == ("90210", "US", 48)
+
+    args = build_parser().parse_args([
+        "conditions", "--latitude", "1", "--longitude", "2",
+        "--hours", "12", "--model", "ecmwf_ifs025",
+    ])
+    assert (args.latitude, args.longitude, args.hours, args.model) == (1.0, 2.0, 12, "ecmwf_ifs025")
+
+
+def test_cli_conditions_requires_zip_xor_latlon():
+    with pytest.raises(SystemExit):
+        main(["conditions"])
+    with pytest.raises(SystemExit):
+        main(["conditions", "--zip", "90210", "--latitude", "1", "--longitude", "2"])
+    with pytest.raises(SystemExit):
+        main(["conditions", "--zip", "90210"])
+    with pytest.raises(SystemExit):
+        main(["conditions", "--latitude", "1"])
+
+
+def test_cli_conditions_by_latlon(monkeypatch, capsys):
+    import weather_forecast.data.open_meteo as open_meteo
+
+    monkeypatch.setattr(open_meteo, "_urllib_transport",
+                        lambda url: _fixture_payload("open_meteo_forecast_local_tz.json"))
+    monkeypatch.setattr(pd.Timestamp, "now",
+                        classmethod(lambda cls, tz=None: pd.Timestamp("2024-04-10T17:00:00Z")))
+
+    assert main(["conditions", "--latitude", "40.7128", "--longitude", "-74.006",
+                 "--hours", "24"]) == 0
+    out = capsys.readouterr().out
+    assert "America/New_York" in out
+    assert "daily summaries" in out
+
+
+def test_cli_conditions_reports_service_error(monkeypatch, capsys):
+    import weather_forecast.data.open_meteo as open_meteo
+
+    def failing_transport(url):
+        raise OSError("network unreachable")
+
+    monkeypatch.setattr(open_meteo, "_urllib_transport", failing_transport)
+    assert main(["conditions", "--latitude", "0", "--longitude", "0"]) == 1
+    assert "error:" in capsys.readouterr().err

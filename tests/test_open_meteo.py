@@ -43,6 +43,21 @@ def test_build_url_unknown_variable():
         build_url(0, 0, "2024-01-01", "2024-01-02", ["vorticity_500"])
 
 
+def test_build_url_default_timezone_is_utc():
+    url = build_url(0, 0, "2024-01-01", "2024-01-02", ["t2m"])
+    assert "timezone=UTC" in url
+    assert "models=" not in url
+
+
+def test_build_url_with_model_and_timezone_auto():
+    url = build_url(
+        52.52, 13.41, "2024-01-01", "2024-01-02", ["t2m"],
+        endpoint="forecast", model="ecmwf_ifs025", timezone="auto",
+    )
+    assert "models=ecmwf_ifs025" in url
+    assert "timezone=auto" in url
+
+
 def test_parse_response_layout_and_values():
     payload = json.loads((FIXTURES / "open_meteo_archive.json").read_text())
     ds = parse_response(payload)
@@ -77,6 +92,17 @@ def test_source_end_to_end_with_fixture_transport():
     assert transport.last_url.startswith("https://archive-api.open-meteo.com")
     assert ds.sizes["time"] == 6  # sliced to the requested window
     assert ds["station"].values[0] == "52.52N_13.41E"
+
+
+def test_source_threads_model_and_timezone_into_request():
+    transport = fixture_transport("open_meteo_forecast_local_tz.json")
+    src = OpenMeteoSource(
+        40.7128, -74.006, endpoint="forecast",
+        model="ecmwf_ifs025", timezone="auto", transport=transport,
+    )
+    src.load("2024-04-10", "2024-04-11", variables=["t2m"])
+    assert "models=ecmwf_ifs025" in transport.last_url
+    assert "timezone=auto" in transport.last_url
 
 
 def test_source_rejects_non_hourly_freq():

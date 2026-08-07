@@ -29,8 +29,11 @@ bakes in as architecture rather than afterthoughts:
 
 ## Status
 
-- 15 milestones, **145 tests**, ruff-clean; CI covers core-only and
+- 16 milestones, **158 tests**, ruff-clean; CI covers core-only and
   full-extras builds. Everything runs offline on CPU in minutes.
+- This repo is now also consumed as an installed "engine" dependency by a
+  separate product repo (`weather-platform`: web UI + WhatsApp bot), pinned
+  to tagged releases (starting `v0.2.0`) rather than a moving branch.
 - Dependency tiers: core = numpy/pandas/xarray; extras `[deep]` (torch),
   `[boosting]` (lightgbm), `[io]` (h5netcdf). The dashboard needs none of
   these — it's stdlib-only and works in every tier.
@@ -43,8 +46,9 @@ bakes in as architecture rather than afterthoughts:
 |---|---|
 | `src/weather_forecast/registry.py` | plugin registries + entry-point discovery |
 | `src/weather_forecast/types.py` | `Forecast`, `ForecastTask`, verification alignment |
-| `src/weather_forecast/data/` | synthetic, open_meteo (lat/lon or zip+country), file sources |
+| `src/weather_forecast/data/` | synthetic, open_meteo (lat/lon or zip+country, selectable model/timezone), file sources |
 | `src/weather_forecast/geocoding.py` | zip/postal code + country → coordinates (Zippopotam.us, keyless) |
+| `src/weather_forecast/service.py` | low-latency single-location current + hourly/daily forecast (no model fitting) |
 | `src/weather_forecast/features/` | leakage-safe feature pipeline, chronological splits |
 | `src/weather_forecast/physics/` | the shared advection–diffusion FD ops |
 | `src/weather_forecast/models/` | baselines, ridge, hybrid, gbm, `deep/` (mlp/lstm/pinn) |

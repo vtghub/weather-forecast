@@ -50,8 +50,20 @@ def build_url(
     end: str,
     variables: Sequence[str],
     endpoint: str = "archive",
+    model: str | None = None,
+    timezone: str = "UTC",
 ) -> str:
-    """Pure function producing the request URL (unit-tested directly)."""
+    """Pure function producing the request URL (unit-tested directly).
+
+    ``model`` maps to Open-Meteo's own ``models=`` parameter, which lets a
+    caller select a specific underlying NWP model (e.g. ``"ecmwf_ifs025"``)
+    instead of Open-Meteo's blended default — the pragmatic way this
+    framework gets "ECMWF" without parsing raw GRIB2 output. ``timezone``
+    defaults to ``"UTC"`` (unchanged historical behavior); pass ``"auto"``
+    to have Open-Meteo detect the location's local timezone and return
+    local-time-naive timestamps instead, needed for correct "today"/
+    "tomorrow" day-bucketing (see ``service.py``).
+    """
     unknown = [v for v in variables if v not in VARIABLE_MAP]
     if unknown:
         raise ValueError(f"no Open-Meteo mapping for variables {unknown}; "
@@ -63,8 +75,10 @@ def build_url(
         "start_date": pd.Timestamp(start).strftime("%Y-%m-%d"),
         "end_date": pd.Timestamp(end).strftime("%Y-%m-%d"),
         "hourly": ",".join(VARIABLE_MAP[v] for v in variables),
-        "timezone": "UTC",
+        "timezone": timezone,
     }
+    if model:
+        params["models"] = model
     return f"{base}?{urllib.parse.urlencode(params)}"
 
 
@@ -85,6 +99,12 @@ def parse_response(payload: dict, station: str = "station0") -> xr.Dataset:
         data_vars[name] = (("time", "station"), arr[:, None])
     if not data_vars:
         raise ValueError("Open-Meteo response contains no data variables")
+    attrs = {"source": f"open-meteo/{payload.get('generationtime_ms', 0):.1f}ms"}
+    # present (and meaningful) only when the request used timezone="auto";
+    # additive so nothing that only checks attrs["source"] is affected.
+    if payload.get("timezone") and payload["timezone"] != "UTC":
+        attrs["timezone"] = payload["timezone"]
+        attrs["utc_offset_seconds"] = payload.get("utc_offset_seconds")
     return xr.Dataset(
         data_vars,
         coords={
@@ -93,7 +113,7 @@ def parse_response(payload: dict, station: str = "station0") -> xr.Dataset:
             "lat": ("station", [float(payload["latitude"])]),
             "lon": ("station", [float(payload["longitude"])]),
         },
-        attrs={"source": f"open-meteo/{payload.get('generationtime_ms', 0):.1f}ms"},
+        attrs=attrs,
     )
 
 
@@ -119,6 +139,8 @@ class OpenMeteoSource(DataSource):
         country: str | None = None,
         endpoint: str = "archive",
         station: str | None = None,
+        model: str | None = None,
+        timezone: str = "UTC",
         transport: Transport | None = None,
         geocode_transport: GeocodeTransport | None = None,
     ):
@@ -147,12 +169,17 @@ class OpenMeteoSource(DataSource):
         self.place_name = place_name
         self.endpoint = endpoint
         self.station = station or place_name or f"{latitude:.2f}N_{longitude:.2f}E"
+        self.model = model
+        self.timezone = timezone
         self.transport = transport or _urllib_transport
 
     def load(self, start, end, variables: Sequence[str] = ("t2m",), freq: str = "1h") -> xr.Dataset:
         if pd.Timedelta(freq) != pd.Timedelta("1h"):
             raise ValueError("Open-Meteo hourly endpoints only support freq='1h'")
-        url = build_url(self.latitude, self.longitude, start, end, variables, self.endpoint)
+        url = build_url(
+            self.latitude, self.longitude, start, end, variables, self.endpoint,
+            model=self.model, timezone=self.timezone,
+        )
         ds = parse_response(self.transport(url), station=self.station)
         ds = ds.sel(time=slice(pd.Timestamp(start), pd.Timestamp(end)))
         if self.place_name is not None:
