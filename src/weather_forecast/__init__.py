@@ -8,7 +8,7 @@ literature this design draws on and MEMORY.md for the running decision log.
 from weather_forecast.registry import DATA_SOURCES, METRICS, MODELS, Registry
 from weather_forecast.types import Forecast, ForecastKind, ForecastTask
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "DATA_SOURCES",

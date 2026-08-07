@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "weather-forecast"
-version = "0.1.0"
+version = "0.2.0"
 description = "Modular, plug-and-play weather forecasting framework: pluggable data sources, models (baselines to physics-informed ML), and WeatherBench-style evaluation."
 readme = "README.md"
 license = { text = "MIT" }
