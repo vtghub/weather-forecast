@@ -18,3 +18,4 @@ not rewrite them after the fact; divergences belong in `MEMORY.md`.
 | [2026-07-26-daily-usage-ui.md](2026-07-26-daily-usage-ui.md) | M12: plan archive, repo description, web UI | MEMORY.md M12 |
 | *(no plan doc)* | M13: zip/country geocoding for Open-Meteo — direct continuation, same shape as M10 | MEMORY.md M13 |
 | [2026-07-26-hosting-deployment.md](2026-07-26-hosting-deployment.md) | M14: free-hosting platform research + Hugging Face Spaces deployment | MEMORY.md M14 |
+| *(no plan doc)* | M15: HF Docker/Gradio went paid — corrected guidance + Render fallback deployment | MEMORY.md M15 |

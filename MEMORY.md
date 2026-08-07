@@ -531,3 +531,59 @@ comparison rationale above).
    a deploy from `@main` isn't mistaken for including the zip-lookup UI.
 
 ---
+
+## 2026-07-27 — M15: Hugging Face went paid — corrected guidance, Render fallback
+
+**Prompted by the user attempting the actual deploy**: "HuggingFace SDK:
+Docker is no longer in free tier." This was checked and confirmed, not
+assumed — the M14 recommendation was accurate when researched but the
+underlying platform changed underneath it within about a week.
+
+**What was confirmed:** a Hugging Face policy change dated **~July 21,
+2026** (HF's own `hub-docs` repo, commit updating
+`docs/hub/spaces-overview.md` to read *"Gradio and Docker Spaces run on
+compute and require a paid plan to create: PRO for personal accounts, Team
+or Enterprise for organizations"*), corroborated by multiple simultaneous
+Hugging Face forum threads from the same window (users blindsided, no
+changelog/blog announcement). Streamlit was already removed as a native
+Space SDK back in July 2025 (folded into Docker templates, so it inherits
+the same paid gate). The only Space type left free with no restriction is
+static HTML; free accounts get a narrow 2-Space allowance on Gradio, but
+only on ZeroGPU hardware (a quota/queue GPU-function model, not a
+persistent CPU listener) — no help for this app. Re-checked at the same
+time: Render's free web service tier still needs no card, still runs
+persistent Docker processes with real outbound network — that finding held
+up, so it became the new target.
+
+**What exists now:** `deploy/huggingface/DEPLOYING.md` gained a correction
+notice at the top (not deleted — still valid on a paid plan, and HF's own
+community is loudly pushing back on the change, so a reversal isn't
+implausible). `deploy/render/` is new: `Dockerfile` (installs
+`weather-forecast` **without** `[deep,boosting]` — core-only, so no torch —
+to fit comfortably in Render's free 512MB RAM; shell-form `CMD` so
+`$PORT` expands, with a `${PORT:-10000}` fallback for local testing),
+`render.yaml` (Blueprint spec for one-step repo-connect deploys),
+`DEPLOYING.md` (both deploy paths, the explicit tradeoff: no deep/boosting
+models and ~15-minute idle sleep, in exchange for genuinely free/card-free
+hosting with working real-location lookups). README/BRIEF updated to lead
+with Render as the current free default and HF as the paid alternative.
+
+**Decisions:**
+
+1. **Corrected the record rather than silently swapping it.** The HF guide
+   stays, marked, instead of being deleted — deleting it would erase the
+   history of what changed and why, and it's still directly useful to
+   anyone on a paid plan.
+2. **"Lite" build for Render wasn't a new capability to build — it already
+   existed.** The framework's extras architecture (`[deep]`/`[boosting]`
+   optional, everything else pure numpy/pandas) meant the free-tier-fitting
+   deploy was just "don't install the extras," not new code. This is the
+   same design property M8's import-guard pattern was built for, now paying
+   off in an unrelated context (hosting cost) it wasn't originally aimed at.
+3. **Named the honest limit of the research itself**: this whole hosting
+   landscape has moved fast enough this year that even same-day
+   verification wasn't durable. Both `DEPLOYING.md` files now say plainly
+   to re-check current specifics before relying on them, rather than
+   presenting last week's confirmed facts as permanent ones.
+
+---

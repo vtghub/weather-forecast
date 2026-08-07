@@ -1,0 +1,17 @@
+# Render "Blueprint" spec -- lets Render auto-configure the service when you
+# connect this GitHub repo, instead of filling in the New Web Service form
+# by hand. See DEPLOYING.md for both paths. Verify field names against
+# Render's current Blueprint docs at deploy time; this spec's shape may
+# have moved on by the time you use it (render.com/docs/blueprint-spec).
+
+services:
+  - type: web
+    name: weather-forecast-dashboard
+    runtime: docker
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 10000
