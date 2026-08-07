@@ -29,7 +29,7 @@ bakes in as architecture rather than afterthoughts:
 
 ## Status
 
-- 14 milestones, **145 tests**, ruff-clean; CI covers core-only and
+- 15 milestones, **145 tests**, ruff-clean; CI covers core-only and
   full-extras builds. Everything runs offline on CPU in minutes.
 - Dependency tiers: core = numpy/pandas/xarray; extras `[deep]` (torch),
   `[boosting]` (lightgbm), `[io]` (h5netcdf). The dashboard needs none of
@@ -55,7 +55,8 @@ bakes in as architecture rather than afterthoughts:
 | `tests/` | 145 offline tests incl. skill assertions, fixtures, one real-HTTP test |
 | `examples/` | quickstart script + sample experiment config |
 | `docs/plans/` | archived, approved planning documents, one per milestone/cycle |
-| `deploy/huggingface/` | free public hosting: Dockerfile + step-by-step deploy guide |
+| `deploy/render/` | free public hosting (current default): lite Dockerfile + `render.yaml` + guide |
+| `deploy/huggingface/` | hosting on HF Spaces — needs a paid plan since a July 2026 policy change |
 
 ## Living documents (and when to update each)
 
